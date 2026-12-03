@@ -1,0 +1,103 @@
+---
+title: "spark: processing and analysis"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    embed-resources: true
+    fig-width: 10
+    fig-height: 5
+execute:
+  echo: false
+  message: false
+  warning: false
+---
+
+<!--
+One file does both processing and analysis, like the Psych 251 reports: it reads the CSVs that
+`npm run export` and `npm run poh-scores` write to data/raw/<run>/, applies the exclusions, and
+runs the analyses. It must render with no data at all, so every section checks `has_data` first.
+
+SKELETON: the processing (from analysis/processing_dating_pilot.rmd) and the analyses (from
+laundering_regret_pastel-important.Rmd) are ported in later steps.
+-->
+
+```{r setup}
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(lme4)
+library(lmerTest)
+library(emmeans)
+
+# Which run to analyse: must match SETTINGS.experiment_id in experiment.js.
+RUN <- "spark-dev"
+data_dir <- file.path("..", "data", "raw", RUN)   # Quarto runs from report/
+
+# ---------------- pastel palette (from the pilot analysis) ----------------
+INK    <- "#4A4A5A"   # soft near-black text
+MUTED  <- "#9A9AAE"   # captions / axes
+BLUE   <- "#9DB4D8"   # solo
+LILAC  <- "#C9B6E4"   # declined
+MINT   <- "#A6DBC0"   # used / consulted
+PEACH  <- "#F4A6B8"   # copied
+LOSS   <- "#EBA6A6"   # loss (pastel red)
+WIN    <- "#A6D5B0"   # win  (pastel green)
+GOLD   <- "#E7C98F"   # accent
+
+theme_pastel <- function(base = 13) {
+  theme_minimal(base_size = base) +
+    theme(plot.title    = element_text(face = "bold", size = base * 1.25, colour = INK,
+                                       margin = margin(b = 4)),
+          plot.subtitle = element_text(size = base * .82, colour = MUTED,
+                                       lineheight = 1.25, margin = margin(b = 10)),
+          plot.caption  = element_text(size = base * .7, colour = MUTED, hjust = 0),
+          axis.title    = element_text(size = base * .8, colour = MUTED),
+          panel.grid.minor   = element_blank(),
+          panel.grid.major.x = element_blank(),
+          strip.text    = element_text(face = "bold", size = base * .82, colour = INK),
+          legend.position = "top",
+          plot.title.position = "plot")
+}
+theme_set(theme_pastel())
+```
+
+## Data
+
+```{r load}
+# Read one export file, or NULL if it is not there yet.
+read_export <- function(name) {
+  f <- file.path(data_dir, name)
+  if (file.exists(f)) read_csv(f, col_types = cols(.default = col_character())) else NULL
+}
+
+participants <- read_export("participants.csv")
+trials       <- read_export("trials.csv")
+poh          <- read_export("poh.csv")   # Proof of Human scores; missing = not scored (never 0)
+
+has_data <- !is.null(participants) && !is.null(trials)
+```
+
+```{r no-data, eval = !has_data, results = "asis"}
+cat("No data yet for run **", RUN, "**. Export it with ",
+    "`npm run export -- --experiment ", RUN, " --key <key path>`.", sep = "")
+```
+
+```{r overview, eval = has_data}
+participants |>
+  count(completed, name = "n") |>
+  kable(caption = "Participant documents by completion") |>
+  kable_styling(full_width = FALSE)
+```
+
+## Processing
+
+_To be ported from `analysis/processing_dating_pilot.rmd`._
+
+## Exclusions
+
+_To be written from the preregistration._
+
+## Analyses
+
+_To be ported from `laundering_regret_pastel-important.Rmd`._

@@ -1,0 +1,9 @@
+{
+  "jspsych": "8.2.2",
+  "@jspsych/plugin-html-keyboard-response": "2.1.0",
+  "@jspsych/plugin-html-button-response": "2.1.0",
+  "@jspsych/plugin-instructions": "2.1.0",
+  "@jspsych/plugin-survey-html-form": "2.1.0",
+  "@jspsych/plugin-survey-multi-choice": "2.1.0",
+  "firebase": "12.19.0"
+}

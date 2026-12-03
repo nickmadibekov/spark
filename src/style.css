@@ -1,0 +1,7 @@
+/* spark styles. The pilot's full look (app screen, chat, sliders, tiles) is moved here in the
+   port step; for now only the basics for the skeleton screens. */
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: #241b1d;
+  background: #fff4ec;
+}

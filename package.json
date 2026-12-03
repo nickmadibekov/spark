@@ -1,0 +1,31 @@
+{
+  "name": "spark",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dating-profile writing study (jsPsych 8) served from GitHub Pages, saving to Firestore.",
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "emulators": "firebase emulators:start --only auth,firestore --project demo-spark",
+    "test": "firebase emulators:exec --only auth,firestore --project demo-spark \"playwright test\"",
+    "pretest": "node scripts/check-browsers.js",
+    "export": "node scripts/export.js",
+    "poh-scores": "node scripts/poh-scores.js",
+    "vendor": "node scripts/vendor.js",
+    "bundle:firebase": "esbuild scripts/firebase-entry.js --bundle --format=iife --global-name=firebaseBundle --minify --outfile=lib/firebase-bundle.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  },
+  "devDependencies": {
+    "@jspsych/plugin-html-button-response": "2.1.0",
+    "@jspsych/plugin-html-keyboard-response": "2.1.0",
+    "@jspsych/plugin-instructions": "2.1.0",
+    "@jspsych/plugin-survey-html-form": "2.1.0",
+    "@jspsych/plugin-survey-multi-choice": "2.1.0",
+    "@playwright/test": "^1.50.0",
+    "esbuild": "^0.25.0",
+    "firebase": "^12.18.0",
+    "firebase-tools": "^15.29.0",
+    "jspsych": "8.2.2"
+  }
+}

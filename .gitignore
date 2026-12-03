@@ -1,0 +1,52 @@
+# dependencies
+node_modules/
+
+# ALL data stays out of git: free-text answers from a deception study can identify people.
+data/
+
+# Keys. The Firebase service-account key and the Proof of Human secret key live outside this
+# repository; these patterns are only a backstop.
+*service-account*.json
+*serviceaccount*.json
+*service_account*.json
+serviceAccountKey.json
+*firebase-adminsdk*.json
+*-adminsdk-*.json
+*credentials*.json
+*private-key*.json
+*privatekey*.json
+key.json
+keys.json
+secret*.json
+*secret-key*.txt
+*poh-secret*
+.env
+.env.*
+
+# Firebase CLI local state
+.firebase/
+*-debug.log
+
+# rendered report: re-render instead of committing
+report/*.html
+report/*_files/
+report/*_cache/
+report/.quarto/
+.quarto/
+
+# test output
+test-results/
+playwright-report/
+playwright/.cache/
+
+# OS / editor / R
+.DS_Store
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+~$*
+
+# agent worktrees
+.claude/worktrees/
+.claude/settings.local.json

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>spark</title>
+  <!-- Empty icon, so the browser does not log a 404 for /favicon.ico. -->
+  <link rel="icon" href="data:,">
+
+  <!-- jsPsych core + plugins: pinned local copies (versions in lib/VERSIONS.json). -->
+  <script src="lib/jspsych.js"></script>
+  <script src="lib/plugin-html-keyboard-response.js"></script>
+  <script src="lib/plugin-html-button-response.js"></script>
+  <script src="lib/plugin-instructions.js"></script>
+  <script src="lib/plugin-survey-html-form.js"></script>
+  <script src="lib/plugin-survey-multi-choice.js"></script>
+  <link rel="stylesheet" href="lib/jspsych.css">
+
+  <!-- Firebase (bundled), this project's config, the data saver, data-quality checks. -->
+  <script src="lib/firebase-bundle.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="src/save.js"></script>
+  <script src="src/integrity.js"></script>
+
+  <link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+  <!-- jsPsych draws into the body. Everything starts in experiment.js. -->
+  <script src="experiment.js"></script>
+</body>
+</html>

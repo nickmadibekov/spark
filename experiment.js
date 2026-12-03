@@ -1,18 +1,20 @@
 /*
  * spark: dating-profile writing study (confirmatory run of the 2026 dating pilot).
  *
- * SKELETON. This file currently only proves the plumbing works: Firebase saving, the finish
- * flow and the Prolific redirect. The study itself (consent, instructions, preference screens,
- * the 4 writing rounds with the AI assistant, ratings, end survey, debrief) is ported from
- * ~/Desktop/dating-profile-study in the next step.
+ * Flow (same as the pilot): consent -> instructions + comprehension check (repeats until
+ * passed) -> "tune the model" preference screens -> 4 rounds (write, analyzing, appeal score,
+ * ratings) -> end survey -> debrief -> save -> back to Prolific.
+ * The screens live in src/trials.js and src/content/; this file holds the settings and the order.
  *
  * URL parameters
- *   ?emulator=1   save to the local Firestore emulator (used by `npm test`); never redirects
- *   ?cc=CODE      test runs only: pretend this is the Prolific completion code
  *   PROLIFIC_PID, STUDY_ID, SESSION_ID   added by Prolific; stored on the participant document
+ *   ?emulator=1   test run: saves to the local Firestore emulator, uses the mock AI, never starts
+ *                 Proof of Human, never redirects to Prolific
+ *   Test runs only: ?cc=CODE (pretend completion code), ?group=1|2 (force the order group),
+ *                 ?chunk_size=N
  */
 
-window.SPARK_VERSION = "0.1.0";
+window.SPARK_VERSION = "0.2.0";
 
 // ---------------------------------------------------------------------------
 // Settings: everything you might change before a run lives here.
@@ -20,6 +22,7 @@ window.SPARK_VERSION = "0.1.0";
 const SETTINGS = {
   // Firestore path: experiments/<id>/participants/... Use a new id for every run so that
   // development, pilot and main data never mix (e.g. "spark-dev", "spark-pilot", "spark-main").
+  // Also the Proof of Human tag.
   experiment_id: "spark-dev",
 
   // Screens per Firestore write. 1 = save each screen as soon as it ends, so people who drop
@@ -29,7 +32,7 @@ const SETTINGS = {
   // Also store the whole dataset on the participant document at the end (one extra write).
   save_full_data_at_end: true,
 
-  // Prolific completion code. Empty = no redirect (local testing).
+  // Prolific completion code. Empty = no redirect (shows "All done" instead).
   prolific_completion_code: "",
 
   // Shown in the download fallback if saving fails. Carried over from the pilot's consent form.
@@ -38,12 +41,24 @@ const SETTINGS = {
   // Proof of Human public site key ("pub-..."; safe to publish). Empty = bot detection off.
   // Same account key as zeelenberg1996. Sessions are tagged with experiment_id (above).
   poh_site_key: "pub-Z2xYPhR0yqVM24DUFI7V",
+
+  // Study settings, as in the pilot.
+  prompt_set: "craft",            // "craft" or "person" (src/trials.js)
+  min_chars: 15,                  // minimum answer length before "Add to profile" is enabled
+  require_slider_movement: true,  // every rating slider must be moved before Continue
+
+  // AI writing assistant: the Cloudflare worker holds the API key.
+  ai: {
+    endpoint: "https://spark-proxy.alikhanm.workers.dev/",
+    model: "claude-sonnet-4-6",
+  },
 };
 
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const TEST_RUN = URL_PARAMS.get("emulator") === "1";
 if (TEST_RUN && URL_PARAMS.get("cc")) SETTINGS.prolific_completion_code = URL_PARAMS.get("cc");
 const CHUNK_SIZE = Number(URL_PARAMS.get("chunk_size")) || SETTINGS.chunk_size;
+const FORCED_GROUP = TEST_RUN && ["1", "2"].includes(URL_PARAMS.get("group")) ? Number(URL_PARAMS.get("group")) : null;
 
 // ---------------------------------------------------------------------------
 // Run
@@ -58,48 +73,64 @@ const CHUNK_SIZE = Number(URL_PARAMS.get("chunk_size")) || SETTINGS.chunk_size;
   });
   window.__saver = saver; // for debugging and the automated tests
 
+  // Test runs never call the paid AI proxy.
+  SparkAI.configure(TEST_RUN ? { mode: "mock" } : { mode: "proxy", ...SETTINGS.ai });
+
   const jsPsych = initJsPsych({
     on_data_update: (trial) => saver.onTrial(trial),
     on_finish: () => finishStudy(jsPsych, saver),
   });
 
-  // Every row carries the participant document id, so trials join to participants on export.
+  // Random allocation to one of the two order groups (between subjects).
+  const group = FORCED_GROUP || jsPsych.randomization.sampleWithoutReplacement([1, 2], 1)[0];
+  const rounds = SparkTrials.assignRounds(jsPsych, SETTINGS.prompt_set, group);
+
+  // Every row carries the anonymous participant id (the participant document's id), so trials
+  // join to participants on export. Prolific ids are stored once, on the participant document.
   jsPsych.data.addProperties({
     participant_id: saver.docId,
     experiment_id: SETTINGS.experiment_id,
+    order_group: group,
+    date_iso: new Date().toISOString(),
+  });
+  saver.updateParticipant({ order_group: group, prompt_set: SETTINGS.prompt_set });
+
+  // Bot detection starts once the participant agrees to take part.
+  const startBotCheck = () => SparkIntegrity.startProofOfHuman(saver, {
+    site_key: SETTINGS.poh_site_key, tag: SETTINGS.experiment_id, test_run: TEST_RUN,
   });
 
-  // Placeholder timeline: replaced by the real study in the next step.
-  const placeholder = {
-    type: jsPsychHtmlButtonResponse,
-    stimulus: "<h2>spark</h2><p>Skeleton build: the study screens are added in the next step.</p>",
-    choices: ["Finish"],
-    data: { task: "placeholder" },
-    on_finish: () => SparkIntegrity.startProofOfHuman(saver, {
-      site_key: SETTINGS.poh_site_key, tag: SETTINGS.experiment_id, test_run: TEST_RUN,
-    }),
-  };
+  const timeline = [
+    SparkContent.consent(startBotCheck),
+    SparkContent.comprehensionLoop(jsPsych),
+    ...SparkTrials.tuningScreens(),
+    ...rounds.flatMap((t) => SparkTrials.round(t, jsPsych, SETTINGS)),
+    SparkContent.endSurvey,
+    SparkContent.debrief,
+  ];
 
-  await jsPsych.run([placeholder]);
+  await jsPsych.run(timeline);
 })();
 
-// Save everything, then send the participant back to Prolific only if saving worked.
-// If it did not, save.js shows a download button instead, so no data are lost.
+// After the debrief: save everything, then send the participant back to Prolific only if
+// saving worked. If it did not, save.js shows a download button instead, so no data are lost.
 async function finishStudy(jsPsych, saver) {
   const el = jsPsych.getDisplayElement();
-  el.innerHTML = '<div id="finish-message"><p>Saving your responses…</p></div>';
+  el.innerHTML = '<div id="finish-message" class="instr-wrap"><div class="instr-title">Saving your responses…</div>' +
+    '<div class="instr-text"><p>One moment.</p></div></div>';
   const result = await saver.finish(jsPsych);
   const msg = document.getElementById("finish-message");
   const code = SETTINGS.prolific_completion_code;
 
   if (result.ok && code && !TEST_RUN) {
-    msg.innerHTML = "<p>Saved. Returning you to Prolific…</p>";
+    msg.innerHTML = '<div class="instr-title">Returning to Prolific…</div><div class="instr-text"><p>One moment.</p></div>';
     window.location.href = "https://app.prolific.com/submissions/complete?cc=" + encodeURIComponent(code);
     return;
   }
   // Test runs never navigate away, so setting a completion code can never break `npm test`.
   msg.innerHTML =
-    "<h2>All done</h2>" +
+    '<div class="instr-title">All done</div><div class="instr-text">' +
     (result.ok ? "<p>Your responses were saved. Thank you for participating!</p>" : "") +
-    (code ? "<p>Your completion code is <strong>" + code + "</strong>.</p>" : "");
+    (code ? "<p>Your completion code is <strong>" + code + "</strong>.</p>" : "") +
+    "</div>";
 }

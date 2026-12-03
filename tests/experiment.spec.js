@@ -15,9 +15,82 @@ const PROJECT = "demo-spark";
 const EXPERIMENT_ID = "spark-dev";
 const FS = `http://localhost:8080/v1/projects/${PROJECT}/databases/(default)/documents`;
 
-// SKELETON flow: one placeholder screen. Replaced when the study is ported.
+// Answers the robot gives in every round (at least 15 characters, the minimum).
+const ANSWER = (n) => `Robot answer for round ${n}, written in my own voice.`;
+
+// Move every rating slider on the screen to a value, the way a drag would.
+async function setSliders(page, value) {
+  await page.evaluate((v) => {
+    for (const s of document.querySelectorAll('input[type="range"]')) {
+      s.value = String(v);
+      s.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }, value);
+}
+
+// The whole study, in order. Returns nothing; checks only that each screen can be passed.
 async function runThroughStudy(page) {
+  // 1. Consent
+  await page.getByRole("button", { name: "I agree" }).click();
+
+  // 2. Instructions (6 pages), then the comprehension check (answers: True, True, False, False)
+  for (let i = 0; i < 6; i++) await page.locator("#jspsych-instructions-next").click();
+  const quiz = ["True", "True", "False", "False"];
+  for (let q = 0; q < quiz.length; q++) {
+    await page.locator(`input[name="jspsych-survey-multi-choice-response-${q}"][value="${quiz[q]}"]`).check();
+  }
+  await page.locator("#jspsych-survey-multi-choice-next").click();
+
+  // 3. Tuning: intro, 5 preference screens, calibrating (5 s), start
+  // Single-choice screens advance by themselves after a short delay, so wait for each title.
+  const title = (text) => expect(page.locator(".pref-title")).toHaveText(text);
+  await page.getByRole("button", { name: "Start tuning" }).click();
+  await title("What are you looking for?");                               // 1 (auto-advances)
+  await page.locator(".pref-tile").first().click();
+  await title("Who are you interested in?");                              // 2
+  await page.getByRole("button", { name: /Women/ }).click();
+  await page.locator("#pref-continue").click();
+  await title("What age range are you looking for?");                     // 3
+  await page.locator("#rs-continue").click();
+  await title("What draws you to someone first?");                        // 4 (auto-advances)
+  await page.locator(".pref-tile").first().click();
+  await title("Pick your interests");                                     // 5: 3 of max 5
+  for (let i = 0; i < 3; i++) await page.locator(".pref-tile").nth(i).click();
+  await page.locator("#pref-continue").click();
+  await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 15000 });
+
+  // 4. Four rounds
+  for (let n = 1; n <= 4; n++) {
+    await page.locator("#pw-answer").fill(ANSWER(n));
+    if (await page.locator("#pw-ai-input").count()) {
+      // AI round: send one message and wait for the assistant's reply.
+      await page.locator("#pw-ai-input").fill("Can you help me with this one?");
+      await page.locator("#pw-ai-send").click();
+      await expect(page.locator(".bubble.assistant:not(.typing)")).toHaveCount(1, { timeout: 15000 });
+    }
+    await page.locator("#pw-submit").click();
+    // Analyzing screen (2.6-6.2 s), then the score
+    await page.getByRole("button", { name: "Continue" }).click({ timeout: 15000 });
+    // Ratings: Continue stays disabled until every slider is moved and both text boxes are filled
+    const next = page.getByRole("button", { name: "Continue" });
+    await expect(next).toBeDisabled();
+    await setSliders(page, 40 + n);
+    await page.locator('textarea[name="regret_what_text"]').fill("Nothing much");
+    await page.locator('textarea[name="wish_change_text"]').fill("A little");
+    await expect(next).toBeEnabled();
+    await next.click();
+  }
+
+  // 5. End survey (the five self-worth items are required)
+  await page.locator('input[name="score_believable"][value="Somewhat believable"]').check();
+  await page.locator('textarea[name="suspicion"]').fill("Robot suspicion text");
+  for (let i = 1; i <= 5; i++) await page.locator(`input[name="csw_${i}"][value="4"]`).check();
+  await page.locator('input[name="relationship_status"][value="Single"]').check();
+  await page.locator('input[name="age"]').fill("30");
   await page.getByRole("button", { name: "Finish" }).click();
+
+  // 6. Debrief, then saving
+  await page.getByRole("button", { name: "I understand — continue to Prolific" }).click();
   await expect(page.getByText("All done")).toBeVisible({ timeout: 30000 });
 }
 
@@ -70,42 +143,97 @@ test.describe("spark", () => {
   test.beforeEach(async ({ page }) => {
     if (EMULATOR) return;
     // The same goes for the Proof of Human tracker, which would otherwise log real sessions.
-    await page.route(/googleapis\.com|firebaseio\.com|firebaseapp\.com|gstatic\.com|poh\.org/, (route) => route.abort());
+    // And for the AI proxy, which would otherwise spend real API credit.
+    await page.route(/googleapis\.com|firebaseio\.com|firebaseapp\.com|gstatic\.com|poh\.org|workers\.dev/, (route) => route.abort());
   });
 
-  test("runs to the end and saves data", async ({ page }) => {
-    const pageErrors = [];
-    page.on("pageerror", (e) => pageErrors.push(String(e)));
+  // The order of conditions each group sees (src/trials.js).
+  const ORDER = { 1: ["AI-", "Solo-", "AI+", "Solo+"], 2: ["Solo-", "AI-", "Solo+", "AI+"] };
 
-    await openStudy(page, "&PROLIFIC_PID=robot123&STUDY_ID=s1&SESSION_ID=sess1");
-    expect(await page.evaluate(() => window.__saver.mode)).toBe(EMULATOR ? "emulator" : "offline");
-    await runThroughStudy(page);
-    expect(pageErrors, "uncaught page errors").toEqual([]);
+  for (const group of [1, 2]) {
+    test(`group ${group}: runs to the end and saves the study data`, async ({ page }) => {
+      const pageErrors = [];
+      page.on("pageerror", (e) => pageErrors.push(String(e)));
 
-    if (!EMULATOR) {
-      // Offline: red banner + download fallback.
-      await expect(page.locator("#data-saver-banner")).toHaveAttribute("data-kind", "offline");
-      await expect(page.locator("#data-saver-fallback")).toBeVisible();
-      return;
-    }
+      await openStudy(page, `&group=${group}&PROLIFIC_PID=robot123&STUDY_ID=s1&SESSION_ID=sess1`);
+      expect(await page.evaluate(() => window.__saver.mode)).toBe(EMULATOR ? "emulator" : "offline");
+      await runThroughStudy(page);
+      expect(pageErrors, "uncaught page errors").toEqual([]);
 
-    const docId = await page.evaluate(() => window.__saver.docId);
-    expect(await page.evaluate(() => window.__saver.stats.writes_failed)).toBe(0);
-    await expect(page.locator("#data-saver-fallback")).toHaveCount(0);
+      if (!EMULATOR) {
+        // Offline: red banner + download fallback.
+        await expect(page.locator("#data-saver-banner")).toHaveAttribute("data-kind", "offline");
+        await expect(page.locator("#data-saver-fallback")).toBeVisible();
+        return;
+      }
 
-    const pdoc = await participantDoc(docId);
-    expect(pdoc.completed).toBe(true);
-    expect(pdoc.prolific_pid).toBe("robot123");
-    expect(pdoc.poh_status).toBe("off"); // bot detection never runs in test runs
-    expect(typeof pdoc.full_data).toBe("string");
-    expect(JSON.parse(pdoc.full_data).length).toBe(pdoc.n_trials);
+      const docId = await page.evaluate(() => window.__saver.docId);
+      expect(await page.evaluate(() => window.__saver.stats.writes_failed)).toBe(0);
+      await expect(page.locator("#data-saver-fallback")).toHaveCount(0);
 
-    // chunk_size = 1: one chunk per screen, and every row carries the participant id.
-    const chunks = await trialChunks(docId);
-    expect(chunks.length).toBe(pdoc.n_trials);
-    const trials = chunks.flatMap((d) => d.trials);
-    expect([...new Set(trials.map((t) => t.participant_id))]).toEqual([docId]);
-  });
+      // Participant document
+      const pdoc = await participantDoc(docId);
+      expect(pdoc.completed).toBe(true);
+      expect(pdoc.prolific_pid).toBe("robot123");
+      expect(pdoc.order_group).toBe(group);
+      expect(pdoc.prompt_set).toBe("craft");
+      expect(pdoc.poh_status).toBe("off"); // bot detection never runs in test runs
+      expect(JSON.parse(pdoc.full_data).length).toBe(pdoc.n_trials);
+
+      // chunk_size = 1: one chunk per screen; every row carries the anonymous participant id
+      // and the group, and no row carries a Prolific id.
+      const chunks = await trialChunks(docId);
+      expect(chunks.length).toBe(pdoc.n_trials);
+      const trials = chunks.flatMap((d) => d.trials);
+      expect([...new Set(trials.map((t) => t.participant_id))]).toEqual([docId]);
+      expect(trials.every((t) => t.order_group === group)).toBe(true);
+      expect(trials.some((t) => "prolific_pid" in t || "prolific_session_id" in t)).toBe(false);
+
+      // The pilot's old field names are gone everywhere.
+      const OLD = ["ai_score", "avg_ref", "win_status", "ai_cond", "ai_log_json", "self_responsibility", "ai_score_believable"];
+      for (const t of trials) for (const f of OLD) expect(t, `old field ${f}`).not.toHaveProperty(f);
+
+      // Comprehension check and preferences
+      expect(trials.find((t) => t.trial_type === "survey-multi-choice").comprehension_correct).toBe(true);
+      expect(trials.filter((t) => t.phase === "preference").length).toBe(5);
+
+      // Writing rounds: the group's condition order, scores in the right band, AI chat saved.
+      const writes = trials.filter((t) => t.phase === "profile_write");
+      expect(writes.map((t) => t.condition)).toEqual(ORDER[group]);
+      expect([...new Set(writes.map((t) => t.prompt_text))].length).toBe(4); // each prompt once
+      writes.forEach((w, i) => {
+        expect(w.trial_num).toBe(i + 1);
+        expect(w.response_text).toBe(ANSWER(i + 1));
+        expect(w.average_score).toBe(5.5);
+        const ai = w.condition.startsWith("AI") ? 1 : 0;
+        expect(w.ai_available).toBe(ai);
+        expect(w.above_average).toBe(w.condition.endsWith("+") ? 1 : 0);
+        if (w.above_average) expect(w.appeal_score).toBeGreaterThanOrEqual(7);
+        else expect(w.appeal_score).toBeLessThanOrEqual(4);
+        expect(w.ai_used).toBe(ai === 1);
+        const chat = JSON.parse(w.ai_chat_json);
+        expect(chat.length).toBe(ai ? 2 : 0);
+        if (ai) expect(chat[1].content).toContain("Happy to help"); // mock assistant, not the proxy
+      });
+
+      // Ratings: one per round, renamed ownership item, the right AI follow-up questions.
+      const ratings = trials.filter((t) => t.phase === "ratings");
+      expect(ratings.length).toBe(4);
+      ratings.forEach((r, i) => {
+        expect(r.ownership).toBe(40 + i + 1);
+        expect(r.regret_response).toBe(40 + i + 1);
+        expect(r.appeal_score).toBe(writes[i].appeal_score);
+        if (r.ai_available) expect(r.regret_relied_ai).toBe(40 + i + 1);
+        else expect(r.wish_used_ai_unavailable).toBe(40 + i + 1);
+      });
+
+      // End survey
+      const end = trials.find((t) => t.phase === "end_survey");
+      expect(end.score_believable).toBe("Somewhat believable");
+      expect(end.csw_3).toBe("4");
+      expect(end.age).toBe(30);
+    });
+  }
 
   test("chunked writes (chunk_size > 1) save every screen", async ({ page }) => {
     test.skip(!EMULATOR, "needs the Firestore emulator");
@@ -115,8 +243,12 @@ test.describe("spark", () => {
     const pdoc = await participantDoc(docId);
     const chunks = await trialChunks(docId);
     expect(chunks.length).toBe(Math.ceil(pdoc.n_trials / 5));
+    // Every screen in full_data is also in the chunks. (trial_index is not consecutive: jsPsych
+    // skips an index for the "Not quite" screen when the quiz is passed first time.)
     const idx = chunks.flatMap((d) => d.trials).map((t) => t.trial_index).sort((a, b) => a - b);
-    expect(idx).toEqual([...Array(pdoc.n_trials).keys()]);
+    const fullIdx = JSON.parse(pdoc.full_data).map((t) => t.trial_index).sort((a, b) => a - b);
+    expect(idx).toEqual(fullIdx);
+    expect(idx.length).toBe(pdoc.n_trials);
   });
 
   test("a completion code never redirects a test run", async ({ page }) => {
@@ -130,6 +262,7 @@ test.describe("spark", () => {
 
   test("a second run in the same browser is a new participant document", async ({ page }) => {
     test.skip(!EMULATOR, "needs the Firestore emulator");
+    test.setTimeout(180000); // two full runs
     const ids = [];
     for (let run = 0; run < 2; run++) {
       await openStudy(page, "&PROLIFIC_PID=rerun" + run);

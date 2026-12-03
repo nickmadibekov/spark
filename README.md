@@ -4,7 +4,7 @@ Web study on writing dating-profile answers with and without an AI assistant. It
 confirmatory run of the 2026 dating-profile pilot (`nickmadibekov/dating-profile-study`).
 jsPsych 8, served from GitHub Pages, saving to a Firebase (Firestore) project.
 
-**Status: skeleton.** Saving, export and tests work; the study screens are ported next.
+**Status: ported.** The study runs as in the pilot (same screens, text, timing and craft prompts), now saving to Firestore. Pre-launch fixes come next, one at a time.
 
 ## Layout
 
@@ -13,8 +13,13 @@ jsPsych 8, served from GitHub Pages, saving to a Firebase (Firestore) project.
 | `index.html` | Loads the libraries and scripts. No inline code. |
 | `experiment.js` | `SETTINGS` (run id, Prolific code, contact, bot-detection key) and the timeline. |
 | `src/save.js` | Firestore saver: anonymous sign-in, saves each screen as it ends, error log, download fallback. |
-| `src/integrity.js` | Proof of Human bot detection (starts after consent). |
-| `src/style.css` | Styles. |
+| `src/integrity.js` | Proof of Human bot detection (starts after consent, tagged with the run id). |
+| `src/trials.js` | The 4 rounds (write, analyzing, score, ratings), order groups, scores, tuning screens. |
+| `src/ai.js` | AI writing assistant: the Cloudflare proxy, or a mock in test runs. |
+| `src/ui.js` | Shared icon, brand, sliders, text boxes. |
+| `src/plugins/` | Custom jsPsych plugins: writing round, preference tiles, age-range slider. |
+| `src/content/` | Consent, instructions + comprehension check, end survey, debrief. |
+| `src/style.css` | Styles (the pilot's, unchanged). |
 | `lib/` | Pinned copies of jsPsych 8.2.2 and its plugins (same versions as the pilot) and the Firebase bundle. |
 | `firebase-config.js` | The Firebase web-app config. Public by design. |
 | `firebase/firestore.rules` | Participants can only add their own data; nobody can read from the browser. |
@@ -35,6 +40,14 @@ npm run poh-scores -- --experiment spark-pilot --key-file <path to Proof of Huma
 
 Then render `report/spark.qmd` in RStudio (set `RUN` at the top to the run id).
 
+## Data fields renamed from the pilot
+
+`ai_score` → `appeal_score`, `avg_ref` → `average_score`, `win_status` → `above_average`,
+`ai_cond` → `ai_available` (1/0 on every round screen), `ai_log_json` → `ai_chat_json`,
+`self_responsibility` → `ownership`, `ai_score_believable` → `score_believable`, end-survey
+`phase` `"demographics"` → `"end_survey"`. Rows carry the anonymous `participant_id`; Prolific
+ids are on the participant record only (export puts them in `identifiers.csv`).
+
 ## Runs
 
 Each run gets its own `SETTINGS.experiment_id`, so data never mix: `spark-dev` (building),
@@ -42,7 +55,7 @@ Each run gets its own `SETTINGS.experiment_id`, so data never mix: `spark-dev` (
 
 ## Firebase setup
 
-Not done yet. You do these steps yourself in the Firebase console:
+Done for project `spark-21cf4` (Dec 2026). For reference, the steps in the Firebase console:
 1. Create a project for spark.
 2. Add a web app and paste its config into `firebase-config.js`.
 3. Enable **Authentication → Sign-in method → Anonymous**.

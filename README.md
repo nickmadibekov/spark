@@ -4,7 +4,7 @@ Web study on writing dating-profile answers with and without an AI assistant. It
 confirmatory run of the 2026 dating-profile pilot (`nickmadibekov/dating-profile-study`).
 jsPsych 8, served from GitHub Pages, saving to a Firebase (Firestore) project.
 
-**Status: ported.** The study runs as in the pilot (same screens, text, timing and craft prompts), now saving to Firestore. Pre-launch fixes come next, one at a time.
+**Status: ported, with pre-launch changes** (staged AI outages, profile preview; see "Changed from the pilot"). Saves to Firestore.
 
 ## Layout
 
@@ -18,7 +18,7 @@ jsPsych 8, served from GitHub Pages, saving to a Firebase (Firestore) project.
 | `src/ai.js` | AI writing assistant: the Cloudflare proxy, or a mock in test runs. |
 | `src/ui.js` | Shared icon, brand, sliders, text boxes. |
 | `src/plugins/` | Custom jsPsych plugins: writing round, preference tiles, age-range slider. |
-| `src/content/` | Consent, instructions + comprehension check, end survey, debrief. |
+| `src/content/` | Consent, instructions + comprehension check, technical-issues question, end survey, debrief. |
 | `src/style.css` | Styles (the pilot's, unchanged). |
 | `lib/` | Pinned copies of jsPsych 8.2.2 and its plugins (same versions as the pilot) and the Firebase bundle. |
 | `firebase-config.js` | The Firebase web-app config. Public by design. |
@@ -44,9 +44,24 @@ Then render `report/spark.qmd` in RStudio (set `RUN` at the top to the run id).
 
 `ai_score` → `appeal_score`, `avg_ref` → `average_score`, `win_status` → `above_average`,
 `ai_cond` → `ai_available` (1/0 on every round screen), `ai_log_json` → `ai_chat_json`,
-`self_responsibility` → `ownership`, `ai_score_believable` → `score_believable`, end-survey
-`phase` `"demographics"` → `"end_survey"`. Rows carry the anonymous `participant_id`; Prolific
-ids are on the participant record only (export puts them in `identifiers.csv`).
+`self_responsibility` → `ownership`, `ai_score_believable` → `score_believable`,
+`wish_used_ai_unavailable` → `wish_ai_connected`, end-survey `phase` `"demographics"` →
+`"end_survey"`. Rows carry the anonymous `participant_id`; Prolific ids are on the participant
+record only (export puts them in `identifiers.csv`).
+
+## Changed from the pilot
+
+- **Staged outages** (as in the wheel game). Participants are told the AI assistant is there
+  every round. Each round opens with "Connecting to AI assistant…". On solo rounds it retries,
+  fails, and shows an API error (503 on the 1st solo round, 504 on the 2nd), then a "research
+  team notified, please continue" notice. `ai_available = 0` means the outage was shown. The
+  debrief says it was planned.
+- New fields on writing rows: `connect_ms`, `error_code` (503/504, empty on AI rounds), and
+  `ai_real_errors` (failed calls to the real AI proxy; flag those rows).
+- `comprehension_attempt` on each quiz try. Quiz items 2 and 4 were rewritten.
+- A profile preview ends each round (`phase` `"profile_preview"`).
+- A technical-issues question comes before the end survey (`phase` `"tech_issues"`,
+  `tech_issues`, `tech_issues_text`).
 
 ## Runs
 

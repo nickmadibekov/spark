@@ -1,9 +1,10 @@
 /*
  * spark: dating-profile writing study (confirmatory run of the 2026 dating pilot).
  *
- * Flow (same as the pilot): consent -> instructions + comprehension check (repeats until
+ * Flow: consent -> instructions + comprehension check (repeats until
  * passed) -> "tune the model" preference screens -> 4 rounds (write, analyzing, appeal score,
- * ratings) -> end survey -> debrief -> save -> back to Prolific.
+ * ratings, profile preview) -> technical-issues question -> end survey -> debrief -> save ->
+ * back to Prolific. The AI assistant is offered every round; on solo rounds it fails to connect.
  * The screens live in src/trials.js and src/content/; this file holds the settings and the order.
  *
  * URL parameters
@@ -14,7 +15,7 @@
  *                 ?chunk_size=N
  */
 
-window.SPARK_VERSION = "0.2.0";
+window.SPARK_VERSION = "0.3.0";
 
 // ---------------------------------------------------------------------------
 // Settings: everything you might change before a run lives here.
@@ -104,7 +105,8 @@ const FORCED_GROUP = TEST_RUN && ["1", "2"].includes(URL_PARAMS.get("group")) ? 
     SparkContent.consent(startBotCheck),
     SparkContent.comprehensionLoop(jsPsych),
     ...SparkTrials.tuningScreens(),
-    ...rounds.flatMap((t) => SparkTrials.round(t, jsPsych, SETTINGS)),
+    ...rounds.flatMap((t) => SparkTrials.round(t, jsPsych, SETTINGS, rounds.length)),
+    SparkContent.techIssues,
     SparkContent.endSurvey,
     SparkContent.debrief,
   ];

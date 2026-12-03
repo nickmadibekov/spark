@@ -28,8 +28,8 @@ async function setSliders(page, value) {
   }, value);
 }
 
-// The whole study, in order. Returns nothing; checks only that each screen can be passed.
-async function runThroughStudy(page) {
+// Consent, instructions, quiz and tuning: everything up to the first writing round.
+async function reachFirstRound(page) {
   // 1. Consent
   await page.getByRole("button", { name: "I agree" }).click();
 
@@ -58,17 +58,33 @@ async function runThroughStudy(page) {
   for (let i = 0; i < 3; i++) await page.locator(".pref-tile").nth(i).click();
   await page.locator("#pref-continue").click();
   await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 15000 });
+}
+
+// The whole study, in order. Returns nothing; checks only that each screen can be passed.
+async function runThroughStudy(page) {
+  await reachFirstRound(page);
 
   // 4. Four rounds
   for (let n = 1; n <= 4; n++) {
+    // Every round starts with "Connecting…" and a locked answer box. AI rounds connect;
+    // solo rounds fail with an error notification, then the "research team notified" notice.
+    await expect(page.locator("#pw-answer")).toBeDisabled();
+    const status = page.locator("#pw-ai-status");
+    await expect(status).toHaveClass(/online|offline/, { timeout: 10000 });
     await page.locator("#pw-answer").fill(ANSWER(n));
-    if (await page.locator("#pw-ai-input").count()) {
+    if (/online/.test(await status.getAttribute("class"))) {
       // AI round: send one message and wait for the assistant's reply.
       await page.locator("#pw-ai-input").fill("Can you help me with this one?");
       await page.locator("#pw-ai-send").click();
       await expect(page.locator(".bubble.assistant:not(.typing)")).toHaveCount(1, { timeout: 15000 });
+      await expect(page.locator(".toast")).toHaveCount(0);
+    } else {
+      await expect(page.locator("#pw-ai-input")).toBeDisabled();
+      await expect(page.locator(".toast.error")).toHaveCount(1);
+      await expect(page.locator(".toast.info")).toContainText("Research team notified", { timeout: 10000 });
     }
     await page.locator("#pw-submit").click();
+    await expect(page.locator(".toast")).toHaveCount(0); // notifications end with the round
     // Analyzing screen (2.6-6.2 s), then the score
     await page.getByRole("button", { name: "Continue" }).click({ timeout: 15000 });
     // Ratings: Continue stays disabled until every slider is moved and both text boxes are filled
@@ -79,9 +95,17 @@ async function runThroughStudy(page) {
     await page.locator('textarea[name="wish_change_text"]').fill("A little");
     await expect(next).toBeEnabled();
     await next.click();
+    // Profile preview: every answer so far, the newest highlighted
+    await expect(page.locator(".pp-answer:not(.pp-empty)")).toHaveCount(n);
+    await expect(page.locator(".pp-new .pp-text")).toHaveText(ANSWER(n));
+    await page.getByRole("button", { name: n < 4 ? "Next prompt" : "Continue" }).click();
   }
 
-  // 5. End survey (the five self-worth items are required)
+  // 5. Technical issues (Continue waits for an answer), then the end survey (the five self-worth items are required)
+  const techNext = page.getByRole("button", { name: "Continue" });
+  await expect(techNext).toBeDisabled();
+  await page.locator('input[name="tech_issues"][value="No"]').check();
+  await techNext.click();
   await page.locator('input[name="score_believable"][value="Somewhat believable"]').check();
   await page.locator('textarea[name="suspicion"]').fill("Robot suspicion text");
   for (let i = 1; i <= 5; i++) await page.locator(`input[name="csw_${i}"][value="4"]`).check();
@@ -143,8 +167,11 @@ test.describe("spark", () => {
   test.beforeEach(async ({ page }) => {
     if (EMULATOR) return;
     // The same goes for the Proof of Human tracker, which would otherwise log real sessions.
-    // And for the AI proxy, which would otherwise spend real API credit.
-    await page.route(/googleapis\.com|firebaseio\.com|firebaseapp\.com|gstatic\.com|poh\.org|workers\.dev/, (route) => route.abort());
+    await page.route(/googleapis\.com|firebaseio\.com|firebaseapp\.com|gstatic\.com|poh\.org/, (route) => route.abort());
+    // The AI proxy would spend real API credit: answer it here with a canned reply instead.
+    await page.route(/workers\.dev/, (route) => route.fulfill({
+      status: 200, contentType: "application/json", body: JSON.stringify({ text: "Happy to help! (offline stub)" }),
+    }));
   });
 
   // The order of conditions each group sees (src/trials.js).
@@ -190,11 +217,14 @@ test.describe("spark", () => {
       expect(trials.some((t) => "prolific_pid" in t || "prolific_session_id" in t)).toBe(false);
 
       // The pilot's old field names are gone everywhere.
-      const OLD = ["ai_score", "avg_ref", "win_status", "ai_cond", "ai_log_json", "self_responsibility", "ai_score_believable"];
+      const OLD = ["ai_score", "avg_ref", "win_status", "ai_cond", "ai_log_json", "self_responsibility", "ai_score_believable",
+        "wish_used_ai_unavailable"];
       for (const t of trials) for (const f of OLD) expect(t, `old field ${f}`).not.toHaveProperty(f);
 
       // Comprehension check and preferences
-      expect(trials.find((t) => t.trial_type === "survey-multi-choice").comprehension_correct).toBe(true);
+      const quiz = trials.find((t) => t.trial_type === "survey-multi-choice");
+      expect(quiz.comprehension_correct).toBe(true);
+      expect(quiz.comprehension_attempt).toBe(1);
       expect(trials.filter((t) => t.phase === "preference").length).toBe(5);
 
       // Writing rounds: the group's condition order, scores in the right band, AI chat saved.
@@ -214,6 +244,11 @@ test.describe("spark", () => {
         const chat = JSON.parse(w.ai_chat_json);
         expect(chat.length).toBe(ai ? 2 : 0);
         if (ai) expect(chat[1].content).toContain("Happy to help"); // mock assistant, not the proxy
+        expect(w.ai_real_errors).toBe(0);
+        // Staged outages: 503 on the 1st solo round, 504 on the 2nd; none on AI rounds.
+        const soloBefore = writes.slice(0, i).filter((x) => x.condition.startsWith("Solo")).length;
+        expect(w.error_code).toBe(ai ? "" : [503, 504][soloBefore]);
+        expect(w.connect_ms).toBeGreaterThanOrEqual(ai ? 1500 : 3500);
       });
 
       // Ratings: one per round, renamed ownership item, the right AI follow-up questions.
@@ -224,8 +259,14 @@ test.describe("spark", () => {
         expect(r.regret_response).toBe(40 + i + 1);
         expect(r.appeal_score).toBe(writes[i].appeal_score);
         if (r.ai_available) expect(r.regret_relied_ai).toBe(40 + i + 1);
-        else expect(r.wish_used_ai_unavailable).toBe(40 + i + 1);
+        else expect(r.wish_ai_connected).toBe(40 + i + 1);
       });
+
+      // Profile previews, and the technical-issues question
+      expect(trials.filter((t) => t.phase === "profile_preview").length).toBe(4);
+      const tech = trials.find((t) => t.phase === "tech_issues");
+      expect(tech.tech_issues).toBe("No");
+      expect(tech.tech_issues_text).toBe("");
 
       // End survey
       const end = trials.find((t) => t.phase === "end_survey");
@@ -373,5 +414,36 @@ test.describe("spark", () => {
     const mine = (errs.body.documents || []).map((d) => decodeFields(d.fields)).filter((d) => d.uid === uid);
     expect(mine.length).toBe(1);
     expect(mine[0].message).toContain("simulated bug");
+  });
+
+  test("a real AI failure shows an error and is counted, and the chat still works after", async ({ page }) => {
+    test.skip(!EMULATOR, "needs the Firestore emulator (and ?group=, which only test runs accept)");
+    await openStudy(page, "&group=1"); // group 1 starts with an AI round
+    await reachFirstRound(page);
+    await expect(page.locator("#pw-ai-status")).toHaveClass(/online/, { timeout: 10000 });
+    // Make the next reply fail the way the proxy would (HTTP 500).
+    await page.evaluate(() => {
+      const real = window.SparkAI.getReply;
+      window.SparkAI.getReply = async () => {
+        window.SparkAI.getReply = real;
+        const e = new Error("AI proxy returned status 500"); e.status = 500; throw e;
+      };
+    });
+    await page.locator("#pw-ai-input").fill("Help?");
+    await page.locator("#pw-ai-send").click();
+    await expect(page.locator(".toast.error")).toContainText("status 500");
+    await expect(page.locator("#pw-ai-send")).toBeEnabled();
+    await page.locator("#pw-ai-input").fill("Help, second try?");
+    await page.locator("#pw-ai-send").click();
+    await expect(page.locator(".bubble.assistant:not(.typing)")).toHaveCount(1, { timeout: 15000 });
+    await page.locator("#pw-answer").fill(ANSWER(1));
+    await page.locator("#pw-submit").click();
+    await page.evaluate(() => window.__saver._settle());
+    const docId = await page.evaluate(() => window.__saver.docId);
+    const w = (await trialChunks(docId)).flatMap((d) => d.trials).find((t) => t.phase === "profile_write");
+    expect(w.ai_real_errors).toBe(1);
+    expect(w.ai_num_user_msgs).toBe(2);
+    const chat = JSON.parse(w.ai_chat_json);
+    expect(chat.map((m) => m.role)).toEqual(["user", "error", "user", "assistant"]);
   });
 });

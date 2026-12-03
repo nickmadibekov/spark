@@ -36,17 +36,14 @@
       "What you'll do"
     ),
     page(
-      `<p>In <b>every</b> round, an AI writing assistant is available in a chat box below your answer. Using it is entirely up to you — some people won't use it at all, some will use it a little, and some will use it a lot. None of these is better or more expected than the others.</p>
-       <p>If you do use it, use it however you normally would: a quick question, a back-and-forth, or nothing at all. Please just do whatever feels natural to you for each prompt.</p>
-       <div class="instr-note">There's no right or wrong amount to use it, and no expectation either way.</div>`,
+      `<p>In <b>every</b> round, an AI writing assistant is available in a chat box below your answer.</p>`,
     ),
     page(
       `<p>Once you submit, a separate scoring model (not the writing assistant) evaluates your finished profile. It was trained on 250,129 real Hinge and Tinder profiles and how they performed. In testing, its predictions matched real-world outcomes over 91% of the time, so the score is a strong estimate of how your profile would actually land.</p>
        <p>The model gives an <b>appeal score from 1 to 10</b>, personalized to your preferences. Some answers score above average and some below, and it reflects writing style as the model sees it.</p>`,
     ),
     page(
-      `<p>After each estimate, we'll ask you a few quick questions about how you feel about that round.</p>
-       <div class="instr-note"><b>Please answer openly and honestly.</b> There are no right or wrong answers — we just want your genuine reactions.</div>`,
+      `<p>After each estimate, we'll ask you a few quick questions about how you feel about that round.</p>`,
       "A few questions each round"
     ),
     page(

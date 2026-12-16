@@ -36,9 +36,9 @@ async function reachFirstRound(page) {
   // 1. Consent
   await page.getByRole("button", { name: "I agree" }).click();
 
-  // 2. Instructions (6 pages), then the comprehension check (answers: True, True, False, False)
+  // 2. Instructions (6 pages), then the comprehension check (answers: True, True, False)
   for (let i = 0; i < 6; i++) await page.locator("#jspsych-instructions-next").click();
-  const quiz = ["True", "True", "False", "False"];
+  const quiz = ["True", "True", "False"];
   for (let q = 0; q < quiz.length; q++) {
     await page.locator(`input[name="jspsych-survey-multi-choice-response-${q}"][value="${quiz[q]}"]`).check();
   }
@@ -73,7 +73,7 @@ async function runThroughStudy(page) {
     // solo rounds fail with an error notification, then the "research team notified" notice.
     await expect(page.locator("#pw-answer")).toBeDisabled();
     const status = page.locator("#pw-ai-status");
-    await expect(status).toHaveClass(/online|offline/, { timeout: 10000 });
+    await expect(status).toHaveClass(/online|offline/, { timeout: 20000 }); // up to 6 s, with slack
     await page.locator("#pw-answer").fill(ANSWER(n));
     const ai = /online/.test(await status.getAttribute("class"));
     if (ai) {
@@ -107,7 +107,7 @@ async function runThroughStudy(page) {
     await expect(next).toBeEnabled();
     await next.click();
     for (const key of ["outcome_regret", "regret_relied_ai", "regret_relied_self", "regret_what_text",
-                       "resp_self", "resp_ai", "ownership"]) {
+                       "resp_self", "resp_ai"]) {
       await expect(page.locator(`[name="${key}"]`)).toBeVisible();
       await expect(page.locator(".pw-quote")).toHaveText(ANSWER(n));        // recap: their answer
       await expect(next).toBeDisabled();
@@ -276,7 +276,8 @@ test.describe("spark", () => {
 
       // The pilot's old field names are gone everywhere.
       const OLD = ["ai_score", "avg_ref", "win_status", "ai_cond", "ai_log_json", "self_responsibility", "ai_score_believable",
-        "wish_used_ai_unavailable", "regret_response", "pride", "satisfaction", "wish_written_differently", "csw_1", "feedback"];
+        "wish_used_ai_unavailable", "regret_response", "pride", "satisfaction", "wish_written_differently", "csw_1", "feedback",
+        "ownership"];
       for (const t of trials) for (const f of OLD) expect(t, `old field ${f}`).not.toHaveProperty(f);
 
       // Comprehension check and preferences
@@ -308,7 +309,7 @@ test.describe("spark", () => {
         // Staged outages: 503 on the 1st solo round, 504 on the 2nd; none on AI rounds.
         const soloBefore = writes.slice(0, i).filter((x) => x.condition.startsWith("Solo")).length;
         expect(w.error_code).toBe(ai ? "" : [503, 504][soloBefore]);
-        expect(w.connect_ms).toBeGreaterThanOrEqual(ai ? 1500 : 3500);
+        expect(w.connect_ms).toBeGreaterThanOrEqual(ai ? 3000 : 6000);
         expect(w.paste_count).toBe(0);
         expect(w.paste_chars_outside).toBe(0);
         expect(typeof w.tab_away_count).toBe("number");
@@ -318,7 +319,7 @@ test.describe("spark", () => {
       // Questions after each round: 8 pages, one row each, in order, on every round.
       const ratings = trials.filter((t) => t.phase === "rating");
       const ITEMS = ["msg_count_report", "outcome_regret", "regret_relied_ai", "regret_relied_self",
-        "regret_what_text", "resp_self", "resp_ai", "ownership"];
+        "regret_what_text", "resp_self", "resp_ai"];
       expect(ratings.length).toBe(4 * ITEMS.length);
       writes.forEach((w, i) => {
         const mine = ratings.filter((r) => r.trial_num === i + 1);
@@ -328,7 +329,7 @@ test.describe("spark", () => {
         expect(get("msg_count_report")).toBe(ai ? 3 : 0);
         expect(mine[0].msg_count_logged).toBe(ai ? 3 : 0);
         expect(get("regret_what_text")).toBe("Nothing much");
-        for (const k of ["outcome_regret", "regret_relied_ai", "regret_relied_self", "resp_self", "resp_ai", "ownership"]) {
+        for (const k of ["outcome_regret", "regret_relied_ai", "regret_relied_self", "resp_self", "resp_ai"]) {
           expect(get(k)).toBe(40 + i + 1);
         }
         expect(mine.every((r) => r.appeal_score === w.appeal_score && r.ai_available === w.ai_available)).toBe(true);
@@ -510,7 +511,7 @@ test.describe("spark", () => {
     test.skip(!EMULATOR, "needs the Firestore emulator (and ?group=, which only test runs accept)");
     await openStudy(page, "&group=1"); // group 1 starts with an AI round
     await reachFirstRound(page);
-    await expect(page.locator("#pw-ai-status")).toHaveClass(/online/, { timeout: 10000 });
+    await expect(page.locator("#pw-ai-status")).toHaveClass(/online/, { timeout: 20000 });
     // Make the next reply fail the way the proxy would (HTTP 500).
     await page.evaluate(() => {
       const real = window.SparkAI.getReply;
@@ -545,7 +546,7 @@ test.describe("spark", () => {
     test.skip(!EMULATOR, "needs the Firestore emulator (and ?group=, which only test runs accept)");
     await openStudy(page, "&group=1"); // group 1 starts with an AI round
     await reachFirstRound(page);
-    await expect(page.locator("#pw-ai-status")).toHaveClass(/online/, { timeout: 10000 });
+    await expect(page.locator("#pw-ai-status")).toHaveClass(/online/, { timeout: 20000 });
     for (let m = 0; m < 3; m++) {
       await page.locator("#pw-ai-input").fill(MESSAGES[m]);
       await page.locator("#pw-ai-send").click();
@@ -574,6 +575,30 @@ test.describe("spark", () => {
     expect(w.paste_chars_outside).toBe("Text from somewhere else".length);
     expect(w.tab_away_count).toBe(1);
     expect(w.tab_away_s).toBeGreaterThanOrEqual(0);
+  });
+
+  test("a long AI reply opens at its first line, not its last", async ({ page }) => {
+    test.skip(!EMULATOR, "needs ?group=, which only test runs accept");
+    await openStudy(page, "&group=1"); // group 1 starts with an AI round
+    await reachFirstRound(page);
+    await expect(page.locator("#pw-ai-status")).toHaveClass(/online/, { timeout: 20000 });
+    await page.evaluate(() => {
+      window.SparkAI.getReply = async () =>
+        Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of a long suggestion.`).join("\n");
+    });
+    for (let m = 0; m < 2; m++) {
+      await page.locator("#pw-ai-input").fill(MESSAGES[m]);
+      await page.locator("#pw-ai-send").click();
+      await expect(page.locator(".bubble.assistant:not(.typing)")).toHaveCount(m + 1, { timeout: 15000 });
+      // The newest reply's top sits at the top of the chat box (within its 12px padding).
+      const gap = await page.evaluate(() => {
+        const chat = document.getElementById("pw-chat");
+        const last = [...chat.querySelectorAll(".bubble.assistant")].pop();
+        return last.offsetTop - chat.scrollTop;
+      });
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThanOrEqual(14);
+    }
   });
 
   test("phones and tablets stop at the device check", async ({ page }) => {

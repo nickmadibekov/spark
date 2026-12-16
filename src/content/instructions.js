@@ -6,7 +6,8 @@
  * from src/ui.js.
  * Dec 2026 (CogSci run): product-test cover story (an unnamed new company's writing
  * assistant), at least 3 messages to the assistant each round, the scoring model described as
- * separate and validated; quiz items 2 and 3 rewritten to match.
+ * separate and validated; quiz item 2 now tests the 3-message rule, and the pilot's
+ * "must use the AI" item was dropped (3 items).
  */
 (function (global) {
   "use strict";
@@ -39,7 +40,7 @@
       "What you'll do"
     ),
     page(
-      `<p>In <b>every</b> round, the assistant appears in a chat box below your answer. Please send it <b>at least 3 messages</b> before you submit. What you do with its suggestions is up to you.</p>`,
+      `<p>In <b>every</b> round, the assistant appears in a chat box below your answer. Please send it <b>at least 3 messages</b> before you submit.</p>`,
       "The AI writing assistant"
     ),
     page(
@@ -72,7 +73,6 @@
     questions: [
       { prompt: "You'll write short responses to dating-profile prompts.", options: ["True", "False"], required: true },
       { prompt: "Each round, you need to send the AI assistant at least 3 messages before you submit.", options: ["True", "False"], required: true },
-      { prompt: "You have to use the assistant's suggestions in your answer.", options: ["True", "False"], required: true },
       { prompt: "The appeal score is based on how long your answer is.", options: ["True", "False"], required: true }
     ],
     on_finish: function (data) {
@@ -80,8 +80,7 @@
       data.comprehension_correct =
         data.response.Q0 === "True" &&
         data.response.Q1 === "True" &&
-        data.response.Q2 === "False" &&
-        data.response.Q3 === "False";
+        data.response.Q2 === "False";
     }
   });
 

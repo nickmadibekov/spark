@@ -57,7 +57,7 @@ body{
 .ai-head{ font-weight:700; padding:11px 14px; border-bottom:1px solid var(--line);
   background:linear-gradient(180deg,#fff,#f7f8fb);
   display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
-.chat{ max-height:240px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:12px;
+.chat{ position:relative; max-height:240px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:12px;
   background:#fbfbfd; min-height:44px; }
 .bubble{ padding:9px 13px; border-radius:16px; max-width:86%; font-size:14px; line-height:1.4; white-space:pre-wrap; }
 .bubble.user{ align-self:flex-end; color:#fff; border-bottom-right-radius:5px;

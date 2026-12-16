@@ -13,14 +13,14 @@
  *
  * Data fields renamed from the pilot:
  *   ai_score -> appeal_score, avg_ref -> average_score, win_status -> above_average,
- *   ai_cond -> ai_available (1/0), self_responsibility -> ownership.
+ *   ai_cond -> ai_available (1/0).
  *
  * Changed from the pilot: the AI assistant is offered every round. On solo rounds it "fails
  * to connect" (staged outage, see OUTAGES), so ai_available = 0 means the outage was shown.
  * After each round, a preview shows the participant's profile so far.
  * Dec 2026 (CogSci run): on AI rounds people must send the assistant at least 3 messages before
  * submitting; the pilot's one-page ratings became one question per page (regret about the score,
- * about relying on the AI and on their own writing, responsibility, ownership).
+ * about relying on the AI and on their own writing, responsibility).
  */
 (function () {
   "use strict";
@@ -68,8 +68,8 @@
   // assistant…"; solo rounds then retry and fail. The 1st solo round shows OUTAGES[0], the
   // 2nd OUTAGES[1] (same for everyone), each followed by NOTICE. Written as plain API errors,
   // with nothing about the study.
-  const CONNECT_MS = 1500;   // "Connecting to AI assistant…" on every round
-  const RETRY_MS = 2000;     // solo rounds: "Retrying… (attempt 2 of 3)" before the error
+  const CONNECT_MS = 3000;   // "Connecting to AI assistant…" on every round
+  const RETRY_MS = 3000;     // solo rounds: "Retrying… (attempt 2 of 3)" before the error
   const NOTICE_MS = 1500;    // solo rounds: gap between the error and the notice
   const OUTAGES = [
     { code: 503, title: "Connection error",
@@ -207,8 +207,6 @@
       prompt: "How responsible are <b>you</b> for this round's score?", lo: "Not at all", hi: "Completely" },
     { key: "resp_ai", kind: "slider",
       prompt: "How responsible is <b>the AI</b> for this round's score?", lo: "Not at all", hi: "Completely" },
-    { key: "ownership", kind: "slider",
-      prompt: "How much does this result feel like <b>your own doing</b>?", lo: "Not my doing", hi: "Entirely my doing" },
   ];
   const MIN_TEXT = 2; // minimum characters in an open-text answer
 

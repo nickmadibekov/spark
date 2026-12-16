@@ -72,8 +72,10 @@ record only (export puts them in `identifiers.csv`).
   the model (Claude).
 - **At least 3 messages** to the assistant on AI rounds (`SETTINGS.min_ai_msgs`). Clicking
   "Add to profile" earlier shows "Please send the assistant at least 3 messages first." Failed
-  sends count, so a broken proxy never traps anyone. Quiz items 2 and 3 now test this rule and
-  that using the suggestions is optional. The outage notice now says to write the answer alone.
+  sends count, so a broken proxy never traps anyone. Quiz item 2 now tests this rule; the
+  pilot's "must use the AI" item was dropped (3 items). The outage notice now says to write the
+  answer alone. "Connecting to AI assistant…" takes 3 s every round; outage rounds then retry for
+  3 s before the error. A new assistant reply opens at its first line.
 - **Prompt order** follows a row of a balanced 4x4 Latin square (`latin_row`, random per
   person), instead of a shuffle.
 - **Scoring screen** is a 2-3 s "Scoring your answer…" heart, with no progress bar or countdown.
@@ -81,9 +83,9 @@ record only (export puts them in `identifiers.csv`).
   page, `item` = the column it fills): `msg_count_report` (typed number; `msg_count_logged` is
   the chat log's count, on the same row; no recap on this page), `outcome_regret`,
   `regret_relied_ai`, `regret_relied_self`, `regret_what_text` (required text), `resp_self`,
-  `resp_ai`, `ownership`. The other pages show the answer and its score on top. Sliders work
+  `resp_ai`. The other pages show the answer and its score on top. Sliders work
   as in the wheel game: 0-100, handle hidden until touched, no number shown. Dropped from the
-  pilot: `regret_response`, `pride`, `satisfaction`, `disappointment`,
+  pilot: `ownership`, `regret_response`, `pride`, `satisfaction`, `disappointment`,
   `wish_written_differently`, `wish_change_text`, `effort`, `perceived_quality`,
   `authenticity`, `difficulty`, `ai_helpful`, `ai_satisfying`, `wish_used_ai_declined`,
   `wish_ai_connected`.

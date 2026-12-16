@@ -203,13 +203,16 @@
       })();
 
       // --- Chat (AI rounds only; on solo rounds the input stays disabled). ---
+      // A new assistant reply opens at its first line (the person scrolls down for the rest);
+      // the person's own messages scroll the chat to the bottom.
       const addBubble = (role, text) => {
         const div = document.createElement("div");
         div.className = "bubble " + role;
         if (role === "assistant") div.innerHTML = formatAssistant(text);
         else div.textContent = text;
         chat.appendChild(div);
-        chat.scrollTop = chat.scrollHeight;
+        if (role === "assistant") chat.scrollTop = div.offsetTop - 12; // 12px = the chat's top padding
+        else chat.scrollTop = chat.scrollHeight;
       };
 
       const doSend = async () => {

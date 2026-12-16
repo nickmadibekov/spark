@@ -69,7 +69,8 @@ record only (export puts them in `identifiers.csv`).
 - **Cover story:** a product test of an unnamed new company's writing assistant. The header
   shows only the heart badge (no app name). The scoring model is described as separate and
   validated. The debrief adds that the scoring model and the company were not real and names
-  the model (Claude).
+  the model (Claude). Since Dec 17 it also says above/below average was set in advance and an
+  AI rating only nudged the exact number.
 - **At least 3 messages** to the assistant on AI rounds (`SETTINGS.min_ai_msgs`). Clicking
   "Add to profile" earlier shows "Please send the assistant at least 3 messages first." Failed
   sends count, so a broken proxy never traps anyone. Quiz item 2 now tests this rule; the
@@ -78,7 +79,22 @@ record only (export puts them in `identifiers.csv`).
   3 s before the error. A new assistant reply opens at its first line.
 - **Prompt order** follows a row of a balanced 4x4 Latin square (`latin_row`, random per
   person), instead of a shuffle.
-- **Scoring screen** is a 2-3 s "Scoring your answer…" heart, with no progress bar or countdown.
+- **Scoring screen** is a "Scoring your answer…" heart, with no progress bar or countdown.
+- **Appeal score from an AI rating** (Dec 17). Whether a round is below average (2-4) or above
+  average (7-9) is still pre-set. Within that band, the answer's 0-100 rating from Claude
+  (`SparkAI.rateAnswer`, prompt in `src/ai.js`) sets the score:
+  band low + 2 × rating / 100, plus a random nudge of up to ±0.2, rounded to one decimal. No
+  one sees the same score twice. The scoring screen shows for at least 2-3 s and waits for the
+  rating up to 8 s; with no usable rating the score is random in the band, as in the pilot. New
+  fields on the scoring row (`phase` `"analyzing"`): `appeal_score`, `appeal_rating` (0-100,
+  empty on fallback), `score_source` (`"rating"` or `"fallback"`), `rating_ms`, `rating_error`.
+  The result and question rows carry `appeal_score`, `appeal_rating` and `score_source` too;
+  the writing row no longer has `appeal_score` (the score doesn't exist yet when it is saved).
+  Junk answers are excluded by hand, not flagged automatically. Test runs: `?rating=NN`,
+  `?rating=fail`, `?rating=slow`.
+- **Assistant prompt** (Dec 17): the pilot's, plus the round's profile prompt and "Don't give
+  scores, ratings or predictions of how well an answer will do; you can't see the app's appeal
+  score." (`SparkAI.assistantPrompt`).
 - **Questions after each round**, one per page, every round (`phase` `"rating"`, one row per
   page, `item` = the column it fills): `msg_count_report` (typed number; `msg_count_logged` is
   the chat log's count, on the same row; no recap on this page), `outcome_regret`,

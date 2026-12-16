@@ -1,7 +1,8 @@
 /*
  * Debrief, from the pilot (index.html): explains that the appeal scores were pre-set and (new)
  * that the AI connection errors were planned. Dec 2026: the study's focus now includes
- * responsibility; also explains that the scoring model and the "new company" were not real.
+ * responsibility; also explains that the scoring model and the "new company" were not real, and
+ * (Dec 17) that an AI rating only nudged the exact score while above/below average was pre-set.
  * Its button ends the study; experiment.js then saves and returns the participant to Prolific.
  */
 (function () {
@@ -27,7 +28,7 @@
           </p>
 
           <div class="instr-note" style="margin:16px 0;">
-            <b>Important:</b> the <b>appeal scores</b> you saw were <b>not real</b> and were <b>not</b> a judgment of what you wrote. They were pre-set by us in advance and were the same regardless of your responses. Please don't take any of the results as feedback on you or your writing — they were part of the study design, not a real evaluation. The scoring model wasn't real either: it was never trained on dating profiles, and the figures we gave (250,129 profiles, 91%) were made up.
+            <b>Important:</b> whether your appeal score was above or below average in each round was <b>set by us in advance</b> and did not depend on what you wrote. An AI gave your answer a quick rating that only nudged the exact number. The scoring model and its figures (250,129 profiles, 91%) were made up, so please don't take the scores as feedback on you or your writing.
           </div>
 
           <div class="instr-note" style="margin:16px 0;">

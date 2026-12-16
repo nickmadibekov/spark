@@ -286,7 +286,7 @@ test.describe("spark", () => {
       expect(quiz.comprehension_attempt).toBe(1);
       expect(trials.filter((t) => t.phase === "preference").length).toBe(5);
 
-      // Writing rounds: the group's condition order, scores in the right band, AI chat saved.
+      // Writing rounds: the group's condition order, AI chat saved. (The score is set later.)
       const writes = trials.filter((t) => t.phase === "profile_write");
       expect(writes.map((t) => t.condition)).toEqual(ORDER[group]);
       expect(writes.map((t) => t.prompt_text)).toEqual(LATIN[latin].map((k) => PROMPTS[k])); // Latin-square order
@@ -298,8 +298,7 @@ test.describe("spark", () => {
         const ai = w.condition.startsWith("AI") ? 1 : 0;
         expect(w.ai_available).toBe(ai);
         expect(w.above_average).toBe(w.condition.endsWith("+") ? 1 : 0);
-        if (w.above_average) expect(w.appeal_score).toBeGreaterThanOrEqual(7);
-        else expect(w.appeal_score).toBeLessThanOrEqual(4);
+        expect(w.appeal_score).toBeUndefined();
         expect(w.ai_used).toBe(ai === 1);
         expect(w.ai_num_user_msgs).toBe(ai ? 3 : 0);
         const chat = JSON.parse(w.ai_chat_json);
@@ -315,6 +314,30 @@ test.describe("spark", () => {
         expect(typeof w.tab_away_count).toBe("number");
         expect(typeof w.tab_away_s).toBe("number");
       });
+
+      // Scoring: the mock rating is 30 + answer length (max 95). The score sits where that rating
+      // puts it in the round's band (2-4 or 7-9), within the ±0.2 nudge, and never repeats.
+      const scorings = trials.filter((t) => t.phase === "analyzing");
+      const outcomes = trials.filter((t) => t.phase === "outcome");
+      expect(scorings.length).toBe(4);
+      scorings.forEach((s, i) => {
+        const rating = Math.min(95, 30 + ANSWER(i + 1).length);
+        const lo = writes[i].above_average ? 7 : 2;
+        expect(s.trial_num).toBe(i + 1);
+        expect(s.score_source).toBe("rating");
+        expect(s.appeal_rating).toBe(rating);
+        expect(s.rating_error).toBe("");
+        expect(s.rating_ms).toBeGreaterThanOrEqual(0);
+        expect(s.appeal_score).toBeGreaterThanOrEqual(lo);
+        expect(s.appeal_score).toBeLessThanOrEqual(lo + 2);
+        expect(Math.abs(s.appeal_score - (lo + 2 * rating / 100))).toBeLessThanOrEqual(0.25);
+        expect(s.analysis_ms).toBeGreaterThanOrEqual(2000);   // at least 2-3 s on screen
+        expect(s.analysis_ms).toBeLessThan(9000);             // never past the 8 s limit
+        expect(outcomes[i].appeal_score).toBe(s.appeal_score);
+        expect(outcomes[i].appeal_rating).toBe(rating);
+        expect(outcomes[i].score_source).toBe("rating");
+      });
+      expect(new Set(scorings.map((s) => s.appeal_score)).size).toBe(4);
 
       // Questions after each round: 8 pages, one row each, in order, on every round.
       const ratings = trials.filter((t) => t.phase === "rating");
@@ -332,7 +355,8 @@ test.describe("spark", () => {
         for (const k of ["outcome_regret", "regret_relied_ai", "regret_relied_self", "resp_self", "resp_ai"]) {
           expect(get(k)).toBe(40 + i + 1);
         }
-        expect(mine.every((r) => r.appeal_score === w.appeal_score && r.ai_available === w.ai_available)).toBe(true);
+        expect(mine.every((r) => r.appeal_score === scorings[i].appeal_score && r.ai_available === w.ai_available
+          && r.score_source === "rating")).toBe(true);
       });
 
       // Profile previews, and the technical-issues question
@@ -599,6 +623,72 @@ test.describe("spark", () => {
       expect(gap).toBeGreaterThanOrEqual(0);
       expect(gap).toBeLessThanOrEqual(14);
     }
+  });
+
+  test("the assistant is told the round's prompt and not to give scores", async ({ page }) => {
+    test.skip(!EMULATOR, "needs ?group=, which only test runs accept");
+    await openStudy(page, "&group=1"); // group 1 starts with an AI round
+    await reachFirstRound(page);
+    await expect(page.locator("#pw-ai-status")).toHaveClass(/online/, { timeout: 20000 });
+    await page.evaluate(() => {
+      const real = window.SparkAI.getReply;
+      window.SparkAI.getReply = async (messages, system) => { window.__system = system; return real(messages, system); };
+    });
+    await page.locator("#pw-ai-input").fill(MESSAGES[0]);
+    await page.locator("#pw-ai-send").click();
+    await expect(page.locator(".bubble.assistant:not(.typing)")).toHaveCount(1, { timeout: 15000 });
+    const prompt = await page.locator(".prompt-text").textContent();
+    const system = await page.evaluate(() => window.__system);
+    expect(system).toContain(`to this prompt: "${prompt.trim()}"`);
+    expect(system).toContain("Don't give scores, ratings or predictions");
+  });
+
+  for (const mode of ["fail", "slow"]) {
+    test(`a ${mode === "fail" ? "failed" : "slow"} rating falls back to a random score in the band`, async ({ page }) => {
+      test.skip(!EMULATOR, "needs ?rating= and ?group=, which only test runs accept");
+      test.setTimeout(90000);
+      await openStudy(page, `&group=2&rating=${mode}`); // group 2 starts with a below-average solo round
+      await reachFirstRound(page);
+      await expect(page.locator("#pw-ai-status")).toHaveClass(/offline/, { timeout: 20000 });
+      await page.locator("#pw-answer").fill(ANSWER(1));
+      await expect(page.locator(".toast.info")).toContainText("write this answer on your own", { timeout: 10000 });
+      await page.locator("#pw-submit").click();
+      await expect(page.getByRole("button", { name: "Continue" })).toBeVisible({ timeout: 15000 });
+      const shown = Number(await page.locator(".outcome-count").evaluate((el) => el.firstChild.textContent));
+      await page.evaluate(() => window.__saver._settle());
+      const docId = await page.evaluate(() => window.__saver.docId);
+      const s = (await trialChunks(docId)).flatMap((d) => d.trials).find((t) => t.phase === "analyzing");
+      expect(s.score_source).toBe("fallback");
+      expect(s.appeal_rating).toBeNull();
+      expect(s.rating_ms).toBeNull();
+      expect(s.rating_error).toContain(mode === "fail" ? "status 500" : "no rating within 8 s");
+      expect(s.appeal_score).toBe(shown);
+      expect(s.appeal_score).toBeGreaterThanOrEqual(2);
+      expect(s.appeal_score).toBeLessThanOrEqual(4);
+      if (mode === "slow") {
+        expect(s.analysis_ms).toBeGreaterThanOrEqual(8000);
+        expect(s.analysis_ms).toBeLessThan(10000);
+      }
+    });
+  }
+
+  test("scores never repeat for one person, even when the rating never changes", async ({ page }) => {
+    await openStudy(page);
+    // A rating of 100 always lands at the top of the band, so after a few draws the nudge runs
+    // out of new values and the score has to come from elsewhere in the band.
+    const s = await page.evaluate(() => [
+      ...Array.from({ length: 6 }, () => SparkTrials.scoreFor(false, 100)),
+      ...Array.from({ length: 6 }, () => SparkTrials.scoreFor(true, 50)),
+    ]);
+    expect(new Set(s).size).toBe(12);
+    s.forEach((v, i) => {
+      const lo = i < 6 ? 2 : 7;
+      expect(v).toBeGreaterThanOrEqual(lo);
+      expect(v).toBeLessThanOrEqual(lo + 2);
+      expect(Math.round(v * 10) / 10).toBe(v); // one decimal
+    });
+    expect(s[0]).toBeGreaterThanOrEqual(3.8);             // first draw: top of the band, within the nudge
+    expect(Math.abs(s[6] - 8)).toBeLessThanOrEqual(0.2);  // rating 50: middle of 7-9, within the nudge
   });
 
   test("phones and tablets stop at the device check", async ({ page }) => {

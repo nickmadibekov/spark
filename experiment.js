@@ -65,6 +65,10 @@ const CHUNK_SIZE = Number(URL_PARAMS.get("chunk_size")) || SETTINGS.chunk_size;
 const FORCED_GROUP = TEST_RUN && ["1", "2"].includes(URL_PARAMS.get("group")) ? Number(URL_PARAMS.get("group")) : null;
 const FORCED_LATIN = TEST_RUN && ["0", "1", "2", "3"].includes(URL_PARAMS.get("latin")) ? Number(URL_PARAMS.get("latin")) : null;
 const FORCE_MOBILE = TEST_RUN && URL_PARAMS.get("device") === "mobile";
+// Test runs only: ?rating=NN (always that 0-100 rating), ?rating=fail or ?rating=slow (no rating
+// within the 8 s limit), to check the scoring and its random fallback.
+const R = URL_PARAMS.get("rating");
+const MOCK_RATING = !TEST_RUN || R === null ? undefined : (/^\d{1,3}$/.test(R) ? Number(R) : R);
 
 // ---------------------------------------------------------------------------
 // Run
@@ -80,7 +84,7 @@ const FORCE_MOBILE = TEST_RUN && URL_PARAMS.get("device") === "mobile";
   window.__saver = saver; // for debugging and the automated tests
 
   // Test runs never call the paid AI proxy.
-  SparkAI.configure(TEST_RUN ? { mode: "mock" } : { mode: "proxy", ...SETTINGS.ai });
+  SparkAI.configure(TEST_RUN ? { mode: "mock", mockRating: MOCK_RATING } : { mode: "proxy", ...SETTINGS.ai });
 
   const jsPsych = initJsPsych({
     on_data_update: (trial) => saver.onTrial(trial),

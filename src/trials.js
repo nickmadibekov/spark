@@ -7,7 +7,8 @@
  *   Group 1:  AI-   Solo-  AI+   Solo+
  *   Group 2:  Solo- AI-    Solo+ AI+
  * ("AI" = assistant available; "-" = below-average score 2-4; "+" = above-average score 7-9.)
- * Scores are pre-set: they do not depend on what the participant writes.
+ * Whether a round's score is below or above average is pre-set. Where it lands inside its band
+ * comes from an AI appeal rating of the answer (Dec 2026, see scoreFor below).
  * Prompt order follows one row of a balanced 4x4 Latin square (LATIN, random row per person),
  * so each prompt appears equally often in each position and condition.
  *
@@ -87,8 +88,33 @@
   // One decimal, uniform in [lo, hi].
   const randDec = (lo, hi) => Math.round((lo + Math.random() * (hi - lo)) * 10) / 10;
 
+  // Appeal score from the AI rating (Dec 2026). After "Add to profile", the answer is sent for a
+  // 0-100 rating (SparkAI.rateAnswer). The scoring screen shows for at least 2-3 s and waits for
+  // the rating up to RATING_MAX_MS. The score is then
+  //   band low + (band high - band low) x rating / 100, plus a random nudge of up to ±NUDGE,
+  //   kept inside the band and rounded to one decimal,
+  // so a rating of 70 gives about 3.4 on a below-average round and 8.4 on an above-average one.
+  // With no usable rating ("fallback"), the score is random in the band, as in the pilot.
+  // No participant ever sees the same score twice (redrawn if needed).
+  const RATING_MAX_MS = 8000;
+  const NUDGE = 0.2;
+  const shownScores = [];
+
+  function scoreFor(win, rating) {
+    const [lo, hi] = win ? WIN_BAND : LOSS_BAND;
+    const draw = () => rating == null
+      ? randDec(lo, hi)
+      : Math.round(Math.min(hi, Math.max(lo, lo + (hi - lo) * rating / 100 + (Math.random() * 2 - 1) * NUDGE)) * 10) / 10;
+    let s = draw();
+    for (let i = 0; i < 50 && shownScores.includes(s); i++) s = draw();
+    if (shownScores.includes(s)) s = randDec(lo, hi); // e.g. a rating that always clamps to the band's edge
+    while (shownScores.includes(s)) s = randDec(lo, hi);
+    shownScores.push(s);
+    return s;
+  }
+
   // The 4 rounds for one participant: each prompt used once, in the order of Latin-square row
-  // `latinRow` (0-3); scores drawn from the win or loss band.
+  // `latinRow` (0-3). Scores are set after each answer (scoreFor).
   function assignRounds(jsPsych, promptSet, group, latinRow) {
     const prompts = PROMPT_SETS[promptSet];
     const promptOrder = LATIN[latinRow].map((k) => prompts[k]);
@@ -103,7 +129,7 @@
       prompt_set: promptSet,
       latin_row: latinRow,
       average_score: AVERAGE_SCORE,
-      appeal_score: t.win ? randDec(WIN_BAND[0], WIN_BAND[1]) : randDec(LOSS_BAND[0], LOSS_BAND[1]),
+      appeal_score: null,   // set on the scoring screen, with appeal_rating and score_source
       // solo rounds get the 1st, then the 2nd outage
       outage: t.ai ? null : OUTAGES[GROUPS[group].slice(0, i).filter((x) => !x.ai).length],
     }));
@@ -134,22 +160,50 @@
       notice_ms: NOTICE_MS,
       min_chars: settings.min_chars,
       min_ai_msgs: settings.min_ai_msgs,
-      system_prompt: window.SparkAI.SYSTEM_PROMPT,
+      system_prompt: window.SparkAI.assistantPrompt(t.prompt),
       meta: Object.assign(roundData(t), {
         order_group: t.order_group, prompt_id: t.prompt_id, prompt_set: t.prompt_set, latin_row: t.latin_row,
-        appeal_score: t.appeal_score, average_score: t.average_score,
+        average_score: t.average_score,
       }),
+      // Ask for the answer's appeal rating as soon as it is submitted.
+      on_finish: function (data) {
+        const sent = performance.now();
+        t.rating = window.SparkAI.rateAnswer(t.prompt, data.response_text, RATING_MAX_MS).then(
+          (rating) => ({ rating, ms: Math.round(performance.now() - sent) }),
+          (e) => ({ error: String((e && e.message) || e) }));
+      },
     };
   }
 
-  // Short "Scoring your answer…" screen: a beating heart for 2-3 s, nothing else.
-  function analyzingTrial(t) {
-    const dur = 2000 + Math.round(Math.random() * 1000); // 2-3 s, varies each round
+  // "Scoring your answer…" screen: a beating heart for at least 2-3 s (varies each round), longer
+  // if the rating is still on its way, up to RATING_MAX_MS. Then the score is set (scoreFor).
+  function analyzingTrial(t, jsPsych) {
     return {
       type: jsPsychHtmlKeyboardResponse,
       choices: "NO_KEYS",
-      trial_duration: dur,
-      data: Object.assign({ phase: "analyzing" }, roundData(t), { analysis_ms: dur }),
+      trial_duration: null,
+      data: Object.assign({ phase: "analyzing" }, roundData(t)),
+      on_load: function () {
+        const start = performance.now();
+        const minMs = 2000 + Math.round(Math.random() * 1000);
+        const limit = new Promise((r) => setTimeout(() => r({ error: "no rating within " + RATING_MAX_MS / 1000 + " s" }), RATING_MAX_MS));
+        Promise.race([t.rating || Promise.resolve({ error: "no rating request" }), limit]).then((res) => {
+          setTimeout(() => {
+            const ok = typeof res.rating === "number";
+            t.appeal_rating = ok ? res.rating : null;
+            t.score_source = ok ? "rating" : "fallback";
+            t.appeal_score = scoreFor(t.win, t.appeal_rating);
+            jsPsych.finishTrial({
+              analysis_ms: Math.round(performance.now() - start),
+              appeal_score: t.appeal_score,
+              appeal_rating: t.appeal_rating,
+              score_source: t.score_source,
+              rating_ms: ok ? res.ms : null,
+              rating_error: ok ? "" : res.error,
+            });
+          }, Math.max(0, minMs - (performance.now() - start)));
+        });
+      },
       stimulus: `
         <div class="app-screen analyze">
           <div class="app-chrome">${BRAND}<div class="app-step">Scoring</div></div>
@@ -162,12 +216,14 @@
   }
 
   function outcomeTrial(t) {
-    const above = t.appeal_score >= t.average_score;
     const pct = (n) => Math.min(100, Math.round((n / OUT_SCALE) * 100));
     return {
       type: jsPsychHtmlButtonResponse,
       choices: ["Continue"],
-      stimulus: `
+      // A function, because the score is only set on the scoring screen just before.
+      stimulus: () => {
+        const above = t.appeal_score >= t.average_score;
+        return `
         <div class="app-screen outcome">
           <div class="app-chrome">${BRAND}<div class="app-step">Your result</div></div>
           <div class="app-body">
@@ -181,11 +237,17 @@
             </div>
             <div class="outcome-sub">Predicted from 250,129 real dating profiles</div>
           </div>
-        </div>`,
-      data: Object.assign({ phase: "outcome" }, roundData(t), {
-        appeal_score: t.appeal_score, average_score: t.average_score,
-      }),
+        </div>`;
+      },
+      data: Object.assign({ phase: "outcome" }, roundData(t)),
+      on_finish: (data) => Object.assign(data, scoreData(t)),
     };
+  }
+
+  // Score fields saved on the result screen and on every question page of a round.
+  function scoreData(t) {
+    return { appeal_score: t.appeal_score, average_score: t.average_score,
+      appeal_rating: t.appeal_rating, score_source: t.score_source };
   }
 
   // Questions after each round, one per page, in this order, on every round (AI and outage).
@@ -248,8 +310,9 @@
         update();
         if (item.kind !== "slider") field.focus();
       },
-      data: Object.assign({ phase: "rating", item: item.key }, roundData(t), { appeal_score: t.appeal_score }),
+      data: Object.assign({ phase: "rating", item: item.key }, roundData(t)),
       on_finish: function (data) {
+        Object.assign(data, scoreData(t));
         const v = (data.response || {})[item.key];
         data[item.key] = item.kind === "text" ? String(v || "").trim() : Number(v);
         // The count the participant typed, next to the count the chat log recorded.
@@ -303,7 +366,7 @@
   }
 
   function round(t, jsPsych, settings, nRounds) {
-    return [writeTrial(t, settings), analyzingTrial(t), outcomeTrial(t),
+    return [writeTrial(t, settings), analyzingTrial(t, jsPsych), outcomeTrial(t),
       ...ROUND_ITEMS.map((item) => itemTrial(t, jsPsych, settings, item)),
       previewTrial(t, jsPsych, nRounds || 4)];
   }
@@ -421,5 +484,6 @@
     ];
   }
 
-  window.SparkTrials = { PROMPT_SETS, GROUPS, LATIN, ROUND_ITEMS, assignRounds, round, tuningScreens };
+  window.SparkTrials = { PROMPT_SETS, GROUPS, LATIN, ROUND_ITEMS, assignRounds, round, tuningScreens,
+    scoreFor, WIN_BAND, LOSS_BAND };
 })();

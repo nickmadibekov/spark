@@ -1,10 +1,11 @@
 /*
  * spark: dating-profile writing study (confirmatory run of the 2026 dating pilot).
  *
- * Flow: consent -> instructions + comprehension check (repeats until
- * passed) -> "tune the model" preference screens -> 4 rounds (write, analyzing, appeal score,
- * ratings, profile preview) -> technical-issues question -> end survey -> debrief -> save ->
- * back to Prolific. The AI assistant is offered every round; on solo rounds it fails to connect.
+ * Flow: device check (phones/tablets stop here) -> consent -> instructions + comprehension check
+ * (repeats until passed) -> "tune the model" preference screens -> 4 rounds (write, scoring,
+ * appeal score, one question per page, profile preview) -> technical-issues question -> end
+ * survey (7 pages) -> debrief -> save -> back to Prolific. The AI assistant is offered every
+ * round; on solo rounds it fails to connect. On AI rounds people must send it 3+ messages.
  * The screens live in src/trials.js and src/content/; this file holds the settings and the order.
  *
  * URL parameters
@@ -12,10 +13,11 @@
  *   ?emulator=1   test run: saves to the local Firestore emulator, uses the mock AI, never starts
  *                 Proof of Human, never redirects to Prolific
  *   Test runs only: ?cc=CODE (pretend completion code), ?group=1|2 (force the order group),
- *                 ?chunk_size=N
+ *                 ?latin=0-3 (force the prompt-order row), ?device=mobile (pretend to be a
+ *                 phone), ?chunk_size=N
  */
 
-window.SPARK_VERSION = "0.3.0";
+window.SPARK_VERSION = "0.4.0";
 
 // ---------------------------------------------------------------------------
 // Settings: everything you might change before a run lives here.
@@ -46,12 +48,13 @@ const SETTINGS = {
   // Study settings, as in the pilot.
   prompt_set: "craft",            // "craft" or "person" (src/trials.js)
   min_chars: 15,                  // minimum answer length before "Add to profile" is enabled
-  require_slider_movement: true,  // every rating slider must be moved before Continue
+  min_ai_msgs: 3,                 // AI rounds: messages to the assistant before submitting
+  require_slider_movement: true,  // every rating slider must be touched before Continue
 
   // AI writing assistant: the Cloudflare worker holds the API key.
   ai: {
     endpoint: "https://spark-proxy.alikhanm.workers.dev/",
-    model: "claude-sonnet-4-6",
+    model: "claude-sonnet-5-5",   // the pilot used claude-sonnet-4-6
   },
 };
 
@@ -60,6 +63,8 @@ const TEST_RUN = URL_PARAMS.get("emulator") === "1";
 if (TEST_RUN && URL_PARAMS.get("cc")) SETTINGS.prolific_completion_code = URL_PARAMS.get("cc");
 const CHUNK_SIZE = Number(URL_PARAMS.get("chunk_size")) || SETTINGS.chunk_size;
 const FORCED_GROUP = TEST_RUN && ["1", "2"].includes(URL_PARAMS.get("group")) ? Number(URL_PARAMS.get("group")) : null;
+const FORCED_LATIN = TEST_RUN && ["0", "1", "2", "3"].includes(URL_PARAMS.get("latin")) ? Number(URL_PARAMS.get("latin")) : null;
+const FORCE_MOBILE = TEST_RUN && URL_PARAMS.get("device") === "mobile";
 
 // ---------------------------------------------------------------------------
 // Run
@@ -84,7 +89,9 @@ const FORCED_GROUP = TEST_RUN && ["1", "2"].includes(URL_PARAMS.get("group")) ? 
 
   // Random allocation to one of the two order groups (between subjects).
   const group = FORCED_GROUP || jsPsych.randomization.sampleWithoutReplacement([1, 2], 1)[0];
-  const rounds = SparkTrials.assignRounds(jsPsych, SETTINGS.prompt_set, group);
+  // Prompt order: one row of the balanced Latin square, at random (src/trials.js).
+  const latinRow = FORCED_LATIN !== null ? FORCED_LATIN : jsPsych.randomization.sampleWithoutReplacement([0, 1, 2, 3], 1)[0];
+  const rounds = SparkTrials.assignRounds(jsPsych, SETTINGS.prompt_set, group, latinRow);
 
   // Every row carries the anonymous participant id (the participant document's id), so trials
   // join to participants on export. Prolific ids are stored once, on the participant document.
@@ -94,7 +101,8 @@ const FORCED_GROUP = TEST_RUN && ["1", "2"].includes(URL_PARAMS.get("group")) ? 
     order_group: group,
     date_iso: new Date().toISOString(),
   });
-  saver.updateParticipant({ order_group: group, prompt_set: SETTINGS.prompt_set });
+  saver.updateParticipant({ order_group: group, prompt_set: SETTINGS.prompt_set, latin_row: latinRow,
+    ai_model: TEST_RUN ? "mock" : SETTINGS.ai.model });
 
   // Bot detection starts once the participant agrees to take part.
   const startBotCheck = () => SparkIntegrity.startProofOfHuman(saver, {
@@ -102,12 +110,13 @@ const FORCED_GROUP = TEST_RUN && ["1", "2"].includes(URL_PARAMS.get("group")) ? 
   });
 
   const timeline = [
+    SparkContent.deviceCheck(saver, { force_mobile: FORCE_MOBILE }),
     SparkContent.consent(startBotCheck),
     SparkContent.comprehensionLoop(jsPsych),
     ...SparkTrials.tuningScreens(),
     ...rounds.flatMap((t) => SparkTrials.round(t, jsPsych, SETTINGS, rounds.length)),
     SparkContent.techIssues,
-    SparkContent.endSurvey,
+    ...SparkContent.endSurvey,
     SparkContent.debrief,
   ];
 

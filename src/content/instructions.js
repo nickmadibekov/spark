@@ -1,20 +1,23 @@
 /*
  * Instructions and comprehension check, from the pilot (instructions.js).
  * Changes: the AI assistant is described as available every round (solo rounds are staged
- * outages, see src/trials.js); quiz items 2 and 4 rewritten; each quiz try is numbered
- * (comprehension_attempt). The loop is built by comprehensionLoop(jsPsych), because jsPsych
- * is no longer a global; the shared heart icon comes from src/ui.js.
+ * outages, see src/trials.js); each quiz try is numbered (comprehension_attempt). The loop is
+ * built by comprehensionLoop(jsPsych), because jsPsych is no longer a global; the brand comes
+ * from src/ui.js.
+ * Dec 2026 (CogSci run): product-test cover story (an unnamed new company's writing
+ * assistant), at least 3 messages to the assistant each round, the scoring model described as
+ * separate and validated; quiz items 2 and 3 rewritten to match.
  */
 (function (global) {
   "use strict";
 
-  const HEART = global.SparkUI.HEART;
+  const BRAND = global.SparkUI.BRAND;
 
   function page(inner, title, icon) {
     return `
       <div class="app-screen">
         <div class="app-chrome">
-          <div class="app-brand"><span class="brand-badge">${HEART}</span><span class="brand-name">spark</span></div>
+          ${BRAND}
           <div class="app-step">Getting started</div>
         </div>
         <div class="app-body" style="text-align:center;">
@@ -31,16 +34,18 @@
       "Welcome"
     ),
     page(
-       `<p>We're studying how people write short dating-profile answers, and how different writing approaches tend to land. In this session you'll write a few profile answers and see how an automated tool rates them.</p>
-       <p>You'll complete <b>4 short rounds</b>. In each round you'll see a profile prompt (the kind you'd find on an app like Hinge) and write a short response to it.</p>`,
+      `<p>A new company is developing an AI writing assistant that helps people write better dating-profile answers. We're helping test it before it launches.</p>
+       <p>In this session you'll write answers to <b>4 profile prompts</b> (like the ones on Hinge) and try out the assistant.</p>`,
       "What you'll do"
     ),
     page(
-      `<p>In <b>every</b> round, an AI writing assistant is available in a chat box below your answer.</p>`,
+      `<p>In <b>every</b> round, the assistant appears in a chat box below your answer. Please send it <b>at least 3 messages</b> before you submit. What you do with its suggestions is up to you.</p>`,
+      "The AI writing assistant"
     ),
     page(
-      `<p>Once you submit, a separate scoring model (not the writing assistant) evaluates your finished profile. It was trained on 250,129 real Hinge and Tinder profiles and how they performed. In testing, its predictions matched real-world outcomes over 91% of the time, so the score is a strong estimate of how your profile would actually land.</p>
-       <p>The model gives an <b>appeal score from 1 to 10</b>, personalized to your preferences. Some answers score above average and some below, and it reflects writing style as the model sees it.</p>`,
+      `<p>Once you submit, a scoring model rates your answer. It is separate from the writing assistant and well established: it was trained on 250,129 real Hinge and Tinder profiles and how they performed, and its predictions match real-world outcomes over 91% of the time.</p>
+       <p>You'll get an <b>appeal score from 1 to 10</b>, personalized to your preferences.</p>`,
+      "Your appeal score"
     ),
     page(
       `<p>After each estimate, we'll ask you a few quick questions about how you feel about that round.</p>`,
@@ -66,8 +71,8 @@
     preamble: `<h3>Quick check</h3><p>Just to make sure everything's clear:</p>`,
     questions: [
       { prompt: "You'll write short responses to dating-profile prompts.", options: ["True", "False"], required: true },
-      { prompt: "In every round, an optional AI assistant is available in a chat box.", options: ["True", "False"], required: true },
-      { prompt: "You must use the AI whenever it is available.", options: ["True", "False"], required: true },
+      { prompt: "Each round, you need to send the AI assistant at least 3 messages before you submit.", options: ["True", "False"], required: true },
+      { prompt: "You have to use the assistant's suggestions in your answer.", options: ["True", "False"], required: true },
       { prompt: "The appeal score is based on how long your answer is.", options: ["True", "False"], required: true }
     ],
     on_finish: function (data) {

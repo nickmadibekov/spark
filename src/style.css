@@ -133,6 +133,31 @@ body{
 .regret-hint{ margin-top:12px; font-size:13px; color:var(--muted); }
 .regret-open textarea{ width:100%; box-sizing:border-box; padding:10px; border-radius:12px;
   border:1px solid var(--line); font:inherit; font-size:14px; resize:vertical; }
+/* wheel-style rating slider: handle hidden until the bar is touched, no number shown */
+.rate-range{ -webkit-appearance:none; appearance:none; width:100%; height:6px; margin:10px 0 2px; border-radius:999px;
+  background:rgba(36,27,29,.16); outline:none; cursor:pointer; }
+.rate-range::-webkit-slider-thumb{ -webkit-appearance:none; appearance:none; width:22px; height:22px; border-radius:50%;
+  background:linear-gradient(135deg,var(--accent),var(--accent2)); border:2px solid #fff; box-shadow:0 6px 14px rgba(255,77,109,.4); }
+.rate-range::-moz-range-thumb{ width:22px; height:22px; border-radius:50%; background:var(--accent);
+  border:2px solid #fff; box-shadow:0 6px 14px rgba(255,77,109,.4); }
+.rate-range.untouched::-webkit-slider-thumb{ opacity:0; }
+.rate-range.untouched::-moz-range-thumb{ opacity:0; }
+.rate-range:focus-visible{ box-shadow:0 0 0 4px var(--soft); }
+
+/* typed numbers, radio/checkbox lines, follow-up fields */
+.count-box{ width:9em; font:inherit; font-size:16px; padding:9px 12px; border-radius:12px; border:1px solid var(--line); }
+.count-box:focus, .inline-text:focus{ outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--soft); }
+.opt{ display:flex; align-items:center; gap:8px; margin:7px 0; cursor:pointer; line-height:1.3; }
+.inline-text{ font:inherit; font-size:14px; padding:6px 9px; border-radius:10px; border:1px solid var(--line); min-width:0; flex:1; max-width:260px; }
+.follow-up{ margin-top:10px; }
+.follow-up label{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.regret-card .jspsych-btn{ margin-top:6px; }
+#jspsych-survey-html-form{ text-align:center; }
+#jspsych-survey-html-form .regret-card{ margin-bottom:16px; }
+
+/* note under "Add to profile" when fewer than 3 messages were sent */
+.answer-hint{ margin-top:8px; font-size:13px; font-weight:600; color:#b91c1c; text-align:right; }
+
 .regret-range{ -webkit-appearance:none; appearance:none; width:100%; height:6px; border-radius:999px; background:rgba(36,27,29,.16); outline:none; }
 .regret-range::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:20px; height:20px; border-radius:50%;
   background:#c9c6c7; border:2px solid #fff; box-shadow:0 4px 10px rgba(0,0,0,.18); cursor:pointer; }

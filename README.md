@@ -4,7 +4,8 @@ Web study on writing dating-profile answers with and without an AI assistant. It
 confirmatory run of the 2026 dating-profile pilot (`nickmadibekov/dating-profile-study`).
 jsPsych 8, served from GitHub Pages, saving to a Firebase (Firestore) project.
 
-**Status: ported, with pre-launch changes** (staged AI outages, profile preview; see "Changed from the pilot"). Saves to Firestore.
+**Status: ported, with pre-launch changes** (staged AI outages, profile preview, and the Dec 2026
+CogSci design; see "Changed from the pilot"). Saves to Firestore.
 
 ## Layout
 
@@ -14,12 +15,12 @@ jsPsych 8, served from GitHub Pages, saving to a Firebase (Firestore) project.
 | `experiment.js` | `SETTINGS` (run id, Prolific code, contact, bot-detection key) and the timeline. |
 | `src/save.js` | Firestore saver: anonymous sign-in, saves each screen as it ends, error log, download fallback. |
 | `src/integrity.js` | Proof of Human bot detection (starts after consent, tagged with the run id). |
-| `src/trials.js` | The 4 rounds (write, analyzing, score, ratings), order groups, scores, tuning screens. |
+| `src/trials.js` | The 4 rounds (write, scoring, score, one question per page), order groups, Latin square, scores, tuning screens. |
 | `src/ai.js` | AI writing assistant: the Cloudflare proxy, or a mock in test runs. |
 | `src/ui.js` | Shared icon, brand, sliders, text boxes. |
 | `src/plugins/` | Custom jsPsych plugins: writing round, preference tiles, age-range slider. |
-| `src/content/` | Consent, instructions + comprehension check, technical-issues question, end survey, debrief. |
-| `src/style.css` | Styles (the pilot's, unchanged). |
+| `src/content/` | Device check, consent, instructions + comprehension check, technical-issues question, end questions, debrief. |
+| `src/style.css` | Styles (the pilot's, plus the wheel-style slider and the new pages). |
 | `lib/` | Pinned copies of jsPsych 8.2.2 and its plugins (same versions as the pilot) and the Firebase bundle. |
 | `firebase-config.js` | The Firebase web-app config. Public by design. |
 | `firebase/firestore.rules` | Participants can only add their own data; nobody can read from the browser. |
@@ -62,6 +63,43 @@ record only (export puts them in `identifiers.csv`).
 - A profile preview ends each round (`phase` `"profile_preview"`).
 - A technical-issues question comes before the end survey (`phase` `"tech_issues"`,
   `tech_issues`, `tech_issues_text`).
+
+### Dec 2026: CogSci design (v0.4.0)
+
+- **Cover story:** a product test of an unnamed new company's writing assistant. The header
+  shows only the heart badge (no app name). The scoring model is described as separate and
+  validated. The debrief adds that the scoring model and the company were not real and names
+  the model (Claude).
+- **At least 3 messages** to the assistant on AI rounds (`SETTINGS.min_ai_msgs`). Clicking
+  "Add to profile" earlier shows "Please send the assistant at least 3 messages first." Failed
+  sends count, so a broken proxy never traps anyone. Quiz items 2 and 3 now test this rule and
+  that using the suggestions is optional. The outage notice now says to write the answer alone.
+- **Prompt order** follows a row of a balanced 4x4 Latin square (`latin_row`, random per
+  person), instead of a shuffle.
+- **Scoring screen** is a 2-3 s "Scoring your answer…" heart, with no progress bar or countdown.
+- **Questions after each round**, one per page, every round (`phase` `"rating"`, one row per
+  page, `item` = the column it fills): `msg_count_report` (typed number; `msg_count_logged` is
+  the chat log's count, on the same row; no recap on this page), `outcome_regret`,
+  `regret_relied_ai`, `regret_relied_self`, `regret_what_text` (required text), `resp_self`,
+  `resp_ai`, `ownership`. The other pages show the answer and its score on top. Sliders work
+  as in the wheel game: 0-100, handle hidden until touched, no number shown. Dropped from the
+  pilot: `regret_response`, `pride`, `satisfaction`, `disappointment`,
+  `wish_written_differently`, `wish_change_text`, `effort`, `perceived_quality`,
+  `authenticity`, `difficulty`, `ai_helpful`, `ai_satisfying`, `wish_used_ai_declined`,
+  `wish_ai_connected`.
+- **Writing rows** also log `paste_count`, `paste_chars_outside` (pasted characters not found
+  in that round's chat), `tab_away_count` and `tab_away_s` (page lost focus). Nothing is blocked.
+- **End questions**, one page each, all required except `comments` (`phase` `"end_survey"`,
+  `page` 1-7): `suspicion` (anything unusual?), `purpose` (what was the study about? The pilot
+  saved this as `suspicion`), `score_believable`, `ai_use_how` + `ai_use_how_text`,
+  `ai_trying_to_help`, `ai_better_than_alone`, `ai_trust_task`, `ai_trust_general`,
+  `ai_use_freq`, `ai_freq_dating`, `dating_app_use`, `relationship_status`,
+  `relationship_duration`, `age`, `gender`, `race` (several allowed, joined with "; "),
+  `ethnicity`, `comments`. Dropped: `strategy`, `csw_1`-`csw_5`, `ai_freq_work`,
+  `ai_freq_romantic`, `ai_freq_companion`, `feedback` (now `comments`).
+- **Device check** before consent: phones and tablets see "Please use a computer" and stop.
+  Participant record: `device_mobile`, `screen_w`, `screen_h`, plus `latin_row` and `ai_model`.
+- **Model:** `claude-sonnet-5-5` (the pilot used `claude-sonnet-4-6`).
 
 ## Runs
 

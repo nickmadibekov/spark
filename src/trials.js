@@ -1,26 +1,31 @@
 /*
  * Study screens, moved from the pilot's index.html.
  *
- * Design: 4 rounds, each = write -> "analyzing" -> appeal score -> ratings -> profile preview.
+ * Design: 4 rounds, each = write -> "Scoring your answer…" -> appeal score -> one question per
+ * page (see ROUND_ITEMS) -> profile preview.
  * Two order groups (random, between subjects):
  *   Group 1:  AI-   Solo-  AI+   Solo+
  *   Group 2:  Solo- AI-    Solo+ AI+
  * ("AI" = assistant available; "-" = below-average score 2-4; "+" = above-average score 7-9.)
  * Scores are pre-set: they do not depend on what the participant writes.
+ * Prompt order follows one row of a balanced 4x4 Latin square (LATIN, random row per person),
+ * so each prompt appears equally often in each position and condition.
  *
  * Data fields renamed from the pilot:
  *   ai_score -> appeal_score, avg_ref -> average_score, win_status -> above_average,
- *   ai_cond -> ai_available (1/0), self_responsibility -> ownership,
- *   wish_used_ai_unavailable -> wish_ai_connected.
+ *   ai_cond -> ai_available (1/0), self_responsibility -> ownership.
  *
  * Changed from the pilot: the AI assistant is offered every round. On solo rounds it "fails
  * to connect" (staged outage, see OUTAGES), so ai_available = 0 means the outage was shown.
  * After each round, a preview shows the participant's profile so far.
+ * Dec 2026 (CogSci run): on AI rounds people must send the assistant at least 3 messages before
+ * submitting; the pilot's one-page ratings became one question per page (regret about the score,
+ * about relying on the AI and on their own writing, responsibility, ownership).
  */
 (function () {
   "use strict";
 
-  const { HEART, BRAND, escapeHtml, slider, openText } = window.SparkUI;
+  const { HEART, BRAND, escapeHtml, slider, wireSliders, openText } = window.SparkUI;
 
   // ---------------------------------------------------------------------------
   // Prompts, order groups, scores
@@ -39,6 +44,15 @@
       "My favorite random fun fact is…",
     ],
   };
+
+  // Balanced Latin square (Williams design) for 4 prompts: each prompt once per position, and
+  // each prompt follows every other prompt exactly once across the 4 rows.
+  const LATIN = [
+    [0, 1, 3, 2],
+    [1, 2, 0, 3],
+    [2, 3, 1, 0],
+    [3, 0, 2, 1],
+  ];
 
   const GROUPS = {
     1: [{ ai: 1, win: 0 }, { ai: 0, win: 0 }, { ai: 1, win: 1 }, { ai: 0, win: 1 }],
@@ -67,17 +81,17 @@
   ];
   const NOTICE = {
     title: "Research team notified",
-    body: "This error was reported to the researchers automatically. Per the study protocol, please continue with the study as normal.",
+    body: "This error was reported to the researchers automatically. Please write this answer on your own and submit it when you're ready.",
   };
 
   // One decimal, uniform in [lo, hi].
   const randDec = (lo, hi) => Math.round((lo + Math.random() * (hi - lo)) * 10) / 10;
 
-  // The 4 rounds for one participant: each prompt used once, in random order; scores drawn
-  // from the win or loss band.
-  function assignRounds(jsPsych, promptSet, group) {
+  // The 4 rounds for one participant: each prompt used once, in the order of Latin-square row
+  // `latinRow` (0-3); scores drawn from the win or loss band.
+  function assignRounds(jsPsych, promptSet, group, latinRow) {
     const prompts = PROMPT_SETS[promptSet];
-    const promptOrder = jsPsych.randomization.shuffle(prompts.slice());
+    const promptOrder = LATIN[latinRow].map((k) => prompts[k]);
     return GROUPS[group].map((t, i) => ({
       ai: t.ai,
       win: t.win,
@@ -87,6 +101,7 @@
       condition: (t.ai ? "AI" : "Solo") + (t.win ? "+" : "-"),
       prompt_id: prompts.indexOf(promptOrder[i]),
       prompt_set: promptSet,
+      latin_row: latinRow,
       average_score: AVERAGE_SCORE,
       appeal_score: t.win ? randDec(WIN_BAND[0], WIN_BAND[1]) : randDec(LOSS_BAND[0], LOSS_BAND[1]),
       // solo rounds get the 1st, then the 2nd outage
@@ -118,24 +133,18 @@
       retry_ms: RETRY_MS,
       notice_ms: NOTICE_MS,
       min_chars: settings.min_chars,
+      min_ai_msgs: settings.min_ai_msgs,
       system_prompt: window.SparkAI.SYSTEM_PROMPT,
       meta: Object.assign(roundData(t), {
-        order_group: t.order_group, prompt_id: t.prompt_id, prompt_set: t.prompt_set,
+        order_group: t.order_group, prompt_id: t.prompt_id, prompt_set: t.prompt_set, latin_row: t.latin_row,
         appeal_score: t.appeal_score, average_score: t.average_score,
       }),
     };
   }
 
-  // Variable-duration "model is working" screen with progress bar + countdown.
+  // Short "Scoring your answer…" screen: a beating heart for 2-3 s, nothing else.
   function analyzingTrial(t) {
-    const dur = 2600 + Math.round(Math.random() * 3600); // ~2.6–6.2s, varies each trial
-    const msgs = [
-      "Scoring your profile…",
-      "Comparing with thousands of real dating profiles…",
-      "Weighting against your preferences…",
-      "Estimating your appeal score…",
-      "Finalizing…",
-    ];
+    const dur = 2000 + Math.round(Math.random() * 1000); // 2-3 s, varies each round
     return {
       type: jsPsychHtmlKeyboardResponse,
       choices: "NO_KEYS",
@@ -143,30 +152,12 @@
       data: Object.assign({ phase: "analyzing" }, roundData(t), { analysis_ms: dur }),
       stimulus: `
         <div class="app-screen analyze">
-          <div class="app-chrome">${BRAND}<div class="app-step">Analyzing</div></div>
+          <div class="app-chrome">${BRAND}<div class="app-step">Scoring</div></div>
           <div class="app-body">
             <div class="analyze-spinner">${HEART}</div>
-            <div id="an-msg" class="analyze-msg">${msgs[0]}</div>
-            <div class="analyze-bar"><span id="an-bar"></span></div>
-            <div class="analyze-pct"><span id="an-pct">0</span>% &middot; <span id="an-sec"></span>s left</div>
-            <div class="analyze-sub">Estimating how your profile will perform…</div>
+            <div class="analyze-msg">Scoring your answer…</div>
           </div>
         </div>`,
-      on_load: function () {
-        const bar = document.getElementById("an-bar");
-        const pct = document.getElementById("an-pct");
-        const sec = document.getElementById("an-sec");
-        const msg = document.getElementById("an-msg");
-        const t0 = performance.now();
-        requestAnimationFrame(() => { bar.style.transition = `width ${dur}ms linear`; bar.style.width = "100%"; });
-        const iv = setInterval(() => {
-          const e = Math.min(1, (performance.now() - t0) / dur);
-          pct.textContent = Math.round(e * 100);
-          sec.textContent = Math.max(0, Math.ceil((dur - (performance.now() - t0)) / 1000));
-          msg.textContent = msgs[Math.min(msgs.length - 1, Math.floor(e * msgs.length))];
-          if (e >= 1) clearInterval(iv);
-        }, 80);
-      },
     };
   }
 
@@ -197,85 +188,74 @@
     };
   }
 
-  function ratingsTrial(t, jsPsych, settings) {
+  // Questions after each round, one per page, in this order, on every round (AI and outage).
+  // kind: "count" (typed number, no recap), "slider" (0-100, wheel style) or "text" (required,
+  // at least MIN_TEXT characters). The other pages show the answer and its score on top.
+  // Each page saves one row: phase "rating", item = the key, and the answer under the key.
+  const ROUND_ITEMS = [
+    { key: "msg_count_report", kind: "count",
+      prompt: "Approximately how many messages did you send to the AI assistant this round?" },
+    { key: "outcome_regret", kind: "slider",
+      prompt: "How much do you regret the score you got this round?", lo: "Not at all", hi: "Very much" },
+    { key: "regret_relied_ai", kind: "slider",
+      prompt: "How much do you regret relying on <b>the AI assistant</b> this round?", lo: "Not at all", hi: "Very much" },
+    { key: "regret_relied_self", kind: "slider",
+      prompt: "How much do you regret relying on <b>your own writing</b> this round?", lo: "Not at all", hi: "Very much" },
+    { key: "regret_what_text", kind: "text",
+      prompt: "What specifically, if anything, do you regret?" },
+    { key: "resp_self", kind: "slider",
+      prompt: "How responsible are <b>you</b> for this round's score?", lo: "Not at all", hi: "Completely" },
+    { key: "resp_ai", kind: "slider",
+      prompt: "How responsible is <b>the AI</b> for this round's score?", lo: "Not at all", hi: "Completely" },
+    { key: "ownership", kind: "slider",
+      prompt: "How much does this result feel like <b>your own doing</b>?", lo: "Not my doing", hi: "Entirely my doing" },
+  ];
+  const MIN_TEXT = 2; // minimum characters in an open-text answer
+
+  function itemTrial(t, jsPsych, settings, item) {
     return {
       type: jsPsychSurveyHtmlForm,
       button_label: "Continue",
       html: function () {
         const w = lastWrite(jsPsych);
-        const used = !!w.ai_used;
-        let h = `<div class="regret-card">
-          <div class="regret-title">A few quick questions</div>
-          <div class="regret-meta">
+        let h = `<div class="regret-card">`;
+        if (item.kind !== "count") {
+          h += `<div class="regret-meta">
             Your response to <b>“${escapeHtml(t.prompt)}”</b>:
             <div class="pw-quote">${escapeHtml(w.response_text)}</div>
             It scored <b>${t.appeal_score.toFixed(1)}</b> / 10 (average ≈ ${t.average_score}).
           </div>`;
-        h += slider("regret_response", "How much do you <b>regret the response you submitted</b>?");
-        h += openText("regret_what_text", "What specifically, if anything, do you regret?");
-        h += slider("pride", "How <b>proud</b> are you of the response you submitted?");
-        h += slider("satisfaction", "How <b>satisfied</b> are you with this result?");
-        h += slider("disappointment", "How <b>disappointed</b> are you with this result?");
-
-        h += slider("wish_written_differently", "How much do you <b>wish you had written it differently</b>?");
-        h += openText("wish_change_text", "What specifically, if anything, would you change?");
-        h += slider("ownership", "How much does this result feel like <b>your own doing</b>?", "Not my doing", "Entirely my doing");
-        h += slider("effort", "How much <b>effort</b> did you put into writing this response?", "No effort", "A great deal of effort");
-        h += slider("perceived_quality", "How <b>good</b> did you think your response was?", "Very poor", "Very good");
-        h += slider("authenticity", "How well did this response <b>capture your true self</b>?");
-        h += slider("difficulty", "How <b>difficult</b> was this prompt?", "Very easy", "Very difficult");
-
-        if (t.ai && used) {
-          h += slider("regret_relied_ai", "How much do you <b>regret relying on the AI assistant</b>?");
-          h += slider("ai_helpful", "How <b>helpful</b> was the AI assistant?");
-          h += slider("ai_satisfying", "How <b>satisfying</b> was using the AI assistant?");
-        } else if (t.ai && !used) {
-          h += slider("wish_used_ai_declined", "The assistant was available but you didn't use it. How much do you <b>wish you had</b>?");
-        } else {
-          h += slider("wish_ai_connected", "How much do you <b>wish you'd had the AI assistant's help</b> on this one?");
         }
-        h += `</div>`;
-        return h;
+        if (item.kind === "slider") h += slider(item.key, item.prompt, item.lo, item.hi);
+        else if (item.kind === "text") h += openText(item.key, item.prompt, 3);
+        else h += `
+          <div class="regret-item">
+            <div class="regret-prompt">${item.prompt}</div>
+            <input class="count-box" type="number" name="${item.key}" id="${item.key}" min="0" max="99" step="1"
+                   inputmode="numeric" placeholder="Type a number" />
+          </div>`;
+        return h + `</div>`;
       },
       on_load: function () {
-        const btn = document.querySelector(".jspsych-btn");
-        const sliders = Array.from(document.querySelectorAll('input[type="range"]'));
-        const MIN_TEXT = 2; // minimum characters in each open-text box
-        const requiredTexts = Array.from(
-          document.querySelectorAll('textarea[name="wish_change_text"], textarea[name="regret_what_text"]')
-        );
+        const btn = document.querySelector("#jspsych-survey-html-form-next");
+        const field = document.getElementById(item.key);
         const ready = () => {
-          const slidersOk = !settings.require_slider_movement || sliders.every((s) => s.dataset.moved === "1");
-          const textOk = requiredTexts.every((x) => x.value.trim().length >= MIN_TEXT);
-          return slidersOk && textOk;
+          if (item.kind === "slider") return !settings.require_slider_movement || field.dataset.moved === "1";
+          if (item.kind === "text") return field.value.trim().length >= MIN_TEXT;
+          return /^\d{1,2}$/.test(field.value.trim()); // whole number 0-99
         };
-        const update = () => {
-          sliders.forEach((s) => { const v = document.getElementById(s.id + "_val"); if (v) v.textContent = s.value; });
-          btn.disabled = !ready();
-        };
-        btn.disabled = true;
-        sliders.forEach((s) => {
-          const handler = () => { s.dataset.moved = "1"; update(); };
-          s.addEventListener("input", handler);
-          s.addEventListener("change", handler);
-          s.addEventListener("pointerup", handler);
-        });
-        requiredTexts.forEach((x) => x.addEventListener("input", update));
+        const update = () => { btn.disabled = !ready(); };
+        if (item.kind === "slider") wireSliders(document, update);
+        else field.addEventListener("input", update);
         update();
+        if (item.kind !== "slider") field.focus();
       },
-      data: Object.assign({ phase: "ratings" }, roundData(t), {
-        prompt_id: t.prompt_id, prompt_set: t.prompt_set, appeal_score: t.appeal_score,
-      }),
+      data: Object.assign({ phase: "rating", item: item.key }, roundData(t), { appeal_score: t.appeal_score }),
       on_finish: function (data) {
-        const w = lastWrite(jsPsych);
-        data.response_text = w.response_text;
-        data.ai_used = !!w.ai_used;
-        data.ai_num_user_msgs = w.ai_num_user_msgs;
-        const r = data.response || {};
-        Object.keys(r).forEach((k) => {
-          const v = r[k];
-          data[k] = /^-?\d+$/.test(String(v)) ? Number(v) : v;
-        });
+        const v = (data.response || {})[item.key];
+        data[item.key] = item.kind === "text" ? String(v || "").trim() : Number(v);
+        // The count the participant typed, next to the count the chat log recorded.
+        if (item.kind === "count") data.msg_count_logged = lastWrite(jsPsych).ai_num_user_msgs;
       },
     };
   }
@@ -325,7 +305,8 @@
   }
 
   function round(t, jsPsych, settings, nRounds) {
-    return [writeTrial(t, settings), analyzingTrial(t), outcomeTrial(t), ratingsTrial(t, jsPsych, settings),
+    return [writeTrial(t, settings), analyzingTrial(t), outcomeTrial(t),
+      ...ROUND_ITEMS.map((item) => itemTrial(t, jsPsych, settings, item)),
       previewTrial(t, jsPsych, nRounds || 4)];
   }
 
@@ -442,5 +423,5 @@
     ];
   }
 
-  window.SparkTrials = { PROMPT_SETS, GROUPS, assignRounds, round, tuningScreens };
+  window.SparkTrials = { PROMPT_SETS, GROUPS, LATIN, ROUND_ITEMS, assignRounds, round, tuningScreens };
 })();

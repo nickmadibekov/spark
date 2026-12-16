@@ -12,10 +12,20 @@
  If the real AI proxy fails on an AI round, the participant sees an error notification too,
  and the row counts it in ai_real_errors.
 
+ AI rounds need at least `min_ai_msgs` messages to the assistant (failed sends count too, so a
+ broken proxy never traps anyone). Clicking "Add to profile" earlier shows a short note instead.
+
+ Logged quietly while the round is on screen (nothing is blocked):
+   paste_count          pastes into the answer box
+   paste_chars_outside  characters pasted that do not appear in this round's chat
+   tab_away_count       times the page lost focus (other tab, window or app)
+   tab_away_s           seconds away in total
+
  Saved data fields:
    phase, response_text, response_chars, response_words,
    ai_available, ai_used, ai_num_user_msgs, ai_chat_json,
-   connect_ms, error_code, ai_real_errors, rt
+   connect_ms, error_code, ai_real_errors,
+   paste_count, paste_chars_outside, tab_away_count, tab_away_s, rt
    (+ everything passed via `meta`)
 **********************************************************************/
 (function (global) {
@@ -80,6 +90,7 @@
       retry_ms:      { type: PT.INT,    default: 2000 },  // "Retrying…" on solo rounds
       notice_ms:     { type: PT.INT,    default: 1500 },  // gap between the error and the notice
       min_chars:     { type: PT.INT,    default: 1 },
+      min_ai_msgs:   { type: PT.INT,    default: 0 },     // AI rounds: messages needed before submitting
       meta:          { type: PT.OBJECT, default: {} },
       system_prompt: { type: PT.STRING, default: "You are a friendly writing assistant helping someone write a short, authentic dating-app profile answer. Keep replies brief and natural." },
       placeholder:   { type: PT.STRING, default: "Write your answer…" }
@@ -98,6 +109,8 @@
       let connect_ms = null;
       let realErrors = 0;
       let done = false;
+      let pasteCount = 0, pasteOutside = 0;
+      let awayCount = 0, awayMs = 0, awaySince = null;
 
       display_element.innerHTML = `
         <div class="app-screen">
@@ -115,6 +128,7 @@
               <span id="pw-count" class="answer-count">0 characters</span>
               <button id="pw-submit" class="btn-primary" type="button" disabled>Add to profile</button>
             </div>
+            <div id="pw-hint" class="answer-hint" role="alert" hidden></div>
             <div class="ai-panel">
               <div class="ai-head">
                 <span>✍️ AI assistant</span>
@@ -137,13 +151,30 @@
       const chat  = display_element.querySelector("#pw-chat");
       const input = display_element.querySelector("#pw-ai-input");
       const send  = display_element.querySelector("#pw-ai-send");
+      const hint  = display_element.querySelector("#pw-hint");
+      const userMsgs = () => log.filter((m) => m.role === "user").length;
+
+      // --- Quiet logging: pastes into the answer, and time away from the page. ---
+      // A paste counts as "from the chat" if its text appears in this round's chat, either as
+      // sent/received or as shown on screen (bubbles render bullets and bold differently).
+      const squash = (x) => String(x || "").replace(/\s+/g, " ").trim();
+      answer.addEventListener("paste", (e) => {
+        const text = squash((e.clipboardData || window.clipboardData).getData("text"));
+        pasteCount++;
+        const chatText = squash(log.map((m) => m.content).join(" ")) + " " + squash(chat.textContent);
+        if (text && !chatText.includes(text)) pasteOutside += text.length;
+      });
+      const onBlur = () => { if (!done && awaySince === null) { awayCount++; awaySince = performance.now(); } };
+      const onFocus = () => { if (awaySince !== null) { awayMs += performance.now() - awaySince; awaySince = null; } };
+      window.addEventListener("blur", onBlur);
+      window.addEventListener("focus", onFocus);
 
       const refresh = () => {
         const len = answer.value.trim().length;
         count.textContent = len + " characters";
         submit.disabled = answer.disabled || len < trial.min_chars;
       };
-      answer.addEventListener("input", refresh);
+      answer.addEventListener("input", () => { hint.hidden = true; refresh(); });
       refresh();
 
       // --- Connect. Nothing can be typed until this resolves. ---
@@ -185,6 +216,7 @@
         const text = input.value.trim();
         if (!text || send.disabled) return;
         input.value = "";
+        hint.hidden = true;
         messages.push({ role: "user", content: text });
         log.push({ role: "user", content: text, t: now() });
         addBubble("user", text);
@@ -225,10 +257,18 @@
 
       submit.addEventListener("click", () => {
         if (submit.disabled) return;
+        if (trial.ai_available && userMsgs() < trial.min_ai_msgs) {
+          hint.textContent = `Please send the assistant at least ${trial.min_ai_msgs} messages first.`;
+          hint.hidden = false;
+          return;
+        }
         done = true;
+        onFocus(); // close any time-away still open
+        window.removeEventListener("blur", onBlur);
+        window.removeEventListener("focus", onFocus);
         clearToasts();
         const response_text = answer.value.trim();
-        const n_user_msgs = log.filter(m => m.role === "user").length;
+        const n_user_msgs = userMsgs();
         const data = Object.assign({}, trial.meta, {
           phase: "profile_write",
           prompt_text: trial.prompt_text,
@@ -239,6 +279,10 @@
           connect_ms: connect_ms,
           error_code: trial.outage ? trial.outage.code : "",
           ai_real_errors: realErrors,
+          paste_count: pasteCount,
+          paste_chars_outside: pasteOutside,
+          tab_away_count: awayCount,
+          tab_away_s: Math.round(awayMs / 100) / 10,
           response_text: response_text,
           response_chars: response_text.length,
           response_words: response_text ? response_text.split(/\s+/).filter(Boolean).length : 0,

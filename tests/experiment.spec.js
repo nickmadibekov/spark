@@ -18,6 +18,9 @@ const FS = `http://localhost:8080/v1/projects/${PROJECT}/databases/(default)/doc
 // Answers the robot gives in every round (at least 15 characters, the minimum).
 const ANSWER = (n) => `Robot answer for round ${n}, written in my own voice.`;
 
+// Messages the robot sends on AI rounds (the study needs at least 3).
+const MESSAGES = ["Can you help me with this one?", "Make it shorter?", "Thanks, one more idea?"];
+
 // Move every rating slider on the screen to a value, the way a drag would.
 async function setSliders(page, value) {
   await page.evaluate((v) => {
@@ -72,48 +75,96 @@ async function runThroughStudy(page) {
     const status = page.locator("#pw-ai-status");
     await expect(status).toHaveClass(/online|offline/, { timeout: 10000 });
     await page.locator("#pw-answer").fill(ANSWER(n));
-    if (/online/.test(await status.getAttribute("class"))) {
-      // AI round: send one message and wait for the assistant's reply.
-      await page.locator("#pw-ai-input").fill("Can you help me with this one?");
-      await page.locator("#pw-ai-send").click();
-      await expect(page.locator(".bubble.assistant:not(.typing)")).toHaveCount(1, { timeout: 15000 });
+    const ai = /online/.test(await status.getAttribute("class"));
+    if (ai) {
+      // AI round: after one message, "Add to profile" only shows a note; after three it submits.
+      for (let m = 0; m < MESSAGES.length; m++) {
+        await page.locator("#pw-ai-input").fill(MESSAGES[m]);
+        await page.locator("#pw-ai-send").click();
+        await expect(page.locator(".bubble.assistant:not(.typing)")).toHaveCount(m + 1, { timeout: 15000 });
+        if (m === 0) {
+          await page.locator("#pw-submit").click();
+          await expect(page.locator("#pw-hint")).toHaveText("Please send the assistant at least 3 messages first.");
+          await expect(page.locator("#pw-answer")).toBeVisible(); // still on the writing screen
+        }
+      }
       await expect(page.locator(".toast")).toHaveCount(0);
     } else {
       await expect(page.locator("#pw-ai-input")).toBeDisabled();
       await expect(page.locator(".toast.error")).toHaveCount(1);
-      await expect(page.locator(".toast.info")).toContainText("Research team notified", { timeout: 10000 });
+      await expect(page.locator(".toast.info")).toContainText("write this answer on your own", { timeout: 10000 });
     }
     await page.locator("#pw-submit").click();
     await expect(page.locator(".toast")).toHaveCount(0); // notifications end with the round
-    // Analyzing screen (2.6-6.2 s), then the score
+    // "Scoring your answer…" (2-3 s), then the score
     await page.getByRole("button", { name: "Continue" }).click({ timeout: 15000 });
-    // Ratings: Continue stays disabled until every slider is moved and both text boxes are filled
+
+    // Questions, one per page; Continue stays disabled until each is answered.
     const next = page.getByRole("button", { name: "Continue" });
+    await expect(page.locator(".pw-quote")).toHaveCount(0);                 // no recap on the count page
     await expect(next).toBeDisabled();
-    await setSliders(page, 40 + n);
-    await page.locator('textarea[name="regret_what_text"]').fill("Nothing much");
-    await page.locator('textarea[name="wish_change_text"]').fill("A little");
+    await page.locator("#msg_count_report").fill(ai ? "3" : "0");
     await expect(next).toBeEnabled();
     await next.click();
+    for (const key of ["outcome_regret", "regret_relied_ai", "regret_relied_self", "regret_what_text",
+                       "resp_self", "resp_ai", "ownership"]) {
+      await expect(page.locator(`[name="${key}"]`)).toBeVisible();
+      await expect(page.locator(".pw-quote")).toHaveText(ANSWER(n));        // recap: their answer
+      await expect(next).toBeDisabled();
+      if (key === "regret_what_text") await page.locator(`[name="${key}"]`).fill("Nothing much");
+      else await setSliders(page, 40 + n);
+      await expect(next).toBeEnabled();
+      await next.click();
+    }
     // Profile preview: every answer so far, the newest highlighted
     await expect(page.locator(".pp-answer:not(.pp-empty)")).toHaveCount(n);
     await expect(page.locator(".pp-new .pp-text")).toHaveText(ANSWER(n));
     await page.getByRole("button", { name: n < 4 ? "Next prompt" : "Continue" }).click();
   }
 
-  // 5. Technical issues (Continue waits for an answer), then the end survey (the five self-worth items are required)
-  const techNext = page.getByRole("button", { name: "Continue" });
-  await expect(techNext).toBeDisabled();
+  // 5. Technical issues (Continue waits for an answer)
+  const next = page.getByRole("button", { name: "Continue" });
+  await expect(next).toBeDisabled();
   await page.locator('input[name="tech_issues"][value="No"]').check();
-  await techNext.click();
-  await page.locator('input[name="score_believable"][value="Somewhat believable"]').check();
-  await page.locator('textarea[name="suspicion"]').fill("Robot suspicion text");
-  for (let i = 1; i <= 5; i++) await page.locator(`input[name="csw_${i}"][value="4"]`).check();
-  await page.locator('input[name="relationship_status"][value="Single"]').check();
-  await page.locator('input[name="age"]').fill("30");
-  await page.getByRole("button", { name: "Finish" }).click();
+  await next.click();
 
-  // 6. Debrief, then saving
+  // 6. End questions, one page each; every one is required except the comments box.
+  await expect(next).toBeDisabled();                                         // 1 anything unusual?
+  await page.locator('textarea[name="suspicion"]').fill("Nothing unusual");
+  await next.click();
+  await expect(next).toBeDisabled();                                         // 2 study purpose
+  await page.locator('textarea[name="purpose"]').fill("Writing with AI");
+  await next.click();
+  await expect(next).toBeDisabled();                                         // 3 believability
+  await page.locator('input[name="score_believable"][value="Somewhat believable"]').check();
+  await next.click();
+  await expect(next).toBeDisabled();                                         // 4 how they used it
+  await page.locator('input[name="ai_use_how_1"]').check();
+  await page.locator('input[name="ai_use_how_2"]').check();
+  await next.click();
+  await expect(next).toBeDisabled();                                         // 5 three sliders
+  await setSliders(page, 60);
+  await next.click();
+  await expect(next).toBeDisabled();                                         // 6 AI, dating, relationship
+  await page.locator('input[name="ai_trust_general"][value="Moderately"]').check();
+  await page.locator('input[name="ai_use_freq"][value="Weekly"]').check();
+  await page.locator('input[name="ai_freq_dating"][value="Not at all"]').check();
+  await page.locator('input[name="dating_app_use"][value="A few times"]').check();
+  await page.locator('input[name="relationship_status"][value="In a relationship"]').check();
+  await expect(next).toBeDisabled();                                         // ...needs "how long"
+  await page.locator('input[name="relationship_duration"]').fill("2 months");
+  await next.click();
+  const finish = page.getByRole("button", { name: "Finish" });               // 7 demographics
+  await expect(finish).toBeDisabled();
+  await page.locator('input[name="age"]').fill("30");
+  await page.locator('input[name="gender"][value="Female"]').check();
+  await page.locator('input[name="race_0"]').check();
+  await page.locator('input[name="race_3"]').check();
+  await page.locator('input[name="ethnicity"][value="Non-Hispanic"]').check();
+  await expect(finish).toBeEnabled();                                        // comments are optional
+  await finish.click();
+
+  // 7. Debrief, then saving
   await page.getByRole("button", { name: "I understand — continue to Prolific" }).click();
   await expect(page.getByText("All done")).toBeVisible({ timeout: 30000 });
 }
@@ -179,10 +230,13 @@ test.describe("spark", () => {
 
   for (const group of [1, 2]) {
     test(`group ${group}: runs to the end and saves the study data`, async ({ page }) => {
+      test.setTimeout(150000);
       const pageErrors = [];
       page.on("pageerror", (e) => pageErrors.push(String(e)));
+      const latin = group + 1; // rows 2 and 3 here; other rows are covered by random runs
 
-      await openStudy(page, `&group=${group}&PROLIFIC_PID=robot123&STUDY_ID=s1&SESSION_ID=sess1`);
+      await openStudy(page, `&group=${group}&latin=${latin}&PROLIFIC_PID=robot123&STUDY_ID=s1&SESSION_ID=sess1`);
+      const { LATIN, PROMPTS } = await page.evaluate(() => ({ LATIN: SparkTrials.LATIN, PROMPTS: SparkTrials.PROMPT_SETS.craft }));
       expect(await page.evaluate(() => window.__saver.mode)).toBe(EMULATOR ? "emulator" : "offline");
       await runThroughStudy(page);
       expect(pageErrors, "uncaught page errors").toEqual([]);
@@ -205,6 +259,10 @@ test.describe("spark", () => {
       expect(pdoc.order_group).toBe(group);
       expect(pdoc.prompt_set).toBe("craft");
       expect(pdoc.poh_status).toBe("off"); // bot detection never runs in test runs
+      expect(pdoc.latin_row).toBe(latin);
+      expect(pdoc.ai_model).toBe("mock");
+      expect(pdoc.device_mobile).toBe(0);
+      expect(pdoc.screen_w).toBeGreaterThan(0);
       expect(JSON.parse(pdoc.full_data).length).toBe(pdoc.n_trials);
 
       // chunk_size = 1: one chunk per screen; every row carries the anonymous participant id
@@ -218,7 +276,7 @@ test.describe("spark", () => {
 
       // The pilot's old field names are gone everywhere.
       const OLD = ["ai_score", "avg_ref", "win_status", "ai_cond", "ai_log_json", "self_responsibility", "ai_score_believable",
-        "wish_used_ai_unavailable"];
+        "wish_used_ai_unavailable", "regret_response", "pride", "satisfaction", "wish_written_differently", "csw_1", "feedback"];
       for (const t of trials) for (const f of OLD) expect(t, `old field ${f}`).not.toHaveProperty(f);
 
       // Comprehension check and preferences
@@ -230,7 +288,8 @@ test.describe("spark", () => {
       // Writing rounds: the group's condition order, scores in the right band, AI chat saved.
       const writes = trials.filter((t) => t.phase === "profile_write");
       expect(writes.map((t) => t.condition)).toEqual(ORDER[group]);
-      expect([...new Set(writes.map((t) => t.prompt_text))].length).toBe(4); // each prompt once
+      expect(writes.map((t) => t.prompt_text)).toEqual(LATIN[latin].map((k) => PROMPTS[k])); // Latin-square order
+      expect(writes.every((t) => t.latin_row === latin)).toBe(true);
       writes.forEach((w, i) => {
         expect(w.trial_num).toBe(i + 1);
         expect(w.response_text).toBe(ANSWER(i + 1));
@@ -241,25 +300,38 @@ test.describe("spark", () => {
         if (w.above_average) expect(w.appeal_score).toBeGreaterThanOrEqual(7);
         else expect(w.appeal_score).toBeLessThanOrEqual(4);
         expect(w.ai_used).toBe(ai === 1);
+        expect(w.ai_num_user_msgs).toBe(ai ? 3 : 0);
         const chat = JSON.parse(w.ai_chat_json);
-        expect(chat.length).toBe(ai ? 2 : 0);
+        expect(chat.length).toBe(ai ? 6 : 0);
         if (ai) expect(chat[1].content).toContain("Happy to help"); // mock assistant, not the proxy
         expect(w.ai_real_errors).toBe(0);
         // Staged outages: 503 on the 1st solo round, 504 on the 2nd; none on AI rounds.
         const soloBefore = writes.slice(0, i).filter((x) => x.condition.startsWith("Solo")).length;
         expect(w.error_code).toBe(ai ? "" : [503, 504][soloBefore]);
         expect(w.connect_ms).toBeGreaterThanOrEqual(ai ? 1500 : 3500);
+        expect(w.paste_count).toBe(0);
+        expect(w.paste_chars_outside).toBe(0);
+        expect(typeof w.tab_away_count).toBe("number");
+        expect(typeof w.tab_away_s).toBe("number");
       });
 
-      // Ratings: one per round, renamed ownership item, the right AI follow-up questions.
-      const ratings = trials.filter((t) => t.phase === "ratings");
-      expect(ratings.length).toBe(4);
-      ratings.forEach((r, i) => {
-        expect(r.ownership).toBe(40 + i + 1);
-        expect(r.regret_response).toBe(40 + i + 1);
-        expect(r.appeal_score).toBe(writes[i].appeal_score);
-        if (r.ai_available) expect(r.regret_relied_ai).toBe(40 + i + 1);
-        else expect(r.wish_ai_connected).toBe(40 + i + 1);
+      // Questions after each round: 8 pages, one row each, in order, on every round.
+      const ratings = trials.filter((t) => t.phase === "rating");
+      const ITEMS = ["msg_count_report", "outcome_regret", "regret_relied_ai", "regret_relied_self",
+        "regret_what_text", "resp_self", "resp_ai", "ownership"];
+      expect(ratings.length).toBe(4 * ITEMS.length);
+      writes.forEach((w, i) => {
+        const mine = ratings.filter((r) => r.trial_num === i + 1);
+        expect(mine.map((r) => r.item)).toEqual(ITEMS);
+        const ai = w.ai_available === 1;
+        const get = (k) => mine.find((r) => r.item === k)[k];
+        expect(get("msg_count_report")).toBe(ai ? 3 : 0);
+        expect(mine[0].msg_count_logged).toBe(ai ? 3 : 0);
+        expect(get("regret_what_text")).toBe("Nothing much");
+        for (const k of ["outcome_regret", "regret_relied_ai", "regret_relied_self", "resp_self", "resp_ai", "ownership"]) {
+          expect(get(k)).toBe(40 + i + 1);
+        }
+        expect(mine.every((r) => r.appeal_score === w.appeal_score && r.ai_available === w.ai_available)).toBe(true);
       });
 
       // Profile previews, and the technical-issues question
@@ -268,16 +340,33 @@ test.describe("spark", () => {
       expect(tech.tech_issues).toBe("No");
       expect(tech.tech_issues_text).toBe("");
 
-      // End survey
-      const end = trials.find((t) => t.phase === "end_survey");
+      // End questions: 7 pages, one row each
+      const ends = trials.filter((t) => t.phase === "end_survey");
+      expect(ends.map((t) => t.page)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      const end = Object.assign({}, ...ends);
+      expect(end.suspicion).toBe("Nothing unusual");
+      expect(end.purpose).toBe("Writing with AI");
       expect(end.score_believable).toBe("Somewhat believable");
-      expect(end.csw_3).toBe("4");
+      expect(end.ai_use_how).toBe("Edited them; Took ideas but wrote my own");
+      expect(end.ai_use_how_text).toBe("");
+      expect([end.ai_trying_to_help, end.ai_better_than_alone, end.ai_trust_task]).toEqual([60, 60, 60]);
+      expect(end.ai_trust_general).toBe("Moderately");
+      expect(end.ai_use_freq).toBe("Weekly");
+      expect(end.ai_freq_dating).toBe("Not at all");
+      expect(end.dating_app_use).toBe("A few times");
+      expect(end.relationship_status).toBe("In a relationship");
+      expect(end.relationship_duration).toBe("2 months");
       expect(end.age).toBe(30);
+      expect(end.gender).toBe("Female");
+      expect(end.race).toBe("White; Asian");
+      expect(end.ethnicity).toBe("Non-Hispanic");
+      expect(end.comments).toBe("");
     });
   }
 
   test("chunked writes (chunk_size > 1) save every screen", async ({ page }) => {
     test.skip(!EMULATOR, "needs the Firestore emulator");
+    test.setTimeout(150000);
     await openStudy(page, "&chunk_size=5");
     await runThroughStudy(page);
     const docId = await page.evaluate(() => window.__saver.docId);
@@ -293,6 +382,7 @@ test.describe("spark", () => {
   });
 
   test("a completion code never redirects a test run", async ({ page }) => {
+    test.setTimeout(150000);
     const navigations = [];
     page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations.push(f.url()); });
     await openStudy(page, "&cc=QA123CODE");
@@ -303,7 +393,7 @@ test.describe("spark", () => {
 
   test("a second run in the same browser is a new participant document", async ({ page }) => {
     test.skip(!EMULATOR, "needs the Firestore emulator");
-    test.setTimeout(180000); // two full runs
+    test.setTimeout(300000); // two full runs
     const ids = [];
     for (let run = 0; run < 2; run++) {
       await openStudy(page, "&PROLIFIC_PID=rerun" + run);
@@ -436,14 +526,63 @@ test.describe("spark", () => {
     await page.locator("#pw-ai-input").fill("Help, second try?");
     await page.locator("#pw-ai-send").click();
     await expect(page.locator(".bubble.assistant:not(.typing)")).toHaveCount(1, { timeout: 15000 });
+    // The failed send counts toward the 3 messages, so one more is enough.
+    await page.locator("#pw-ai-input").fill("And a third?");
+    await page.locator("#pw-ai-send").click();
+    await expect(page.locator(".bubble.assistant:not(.typing)")).toHaveCount(2, { timeout: 15000 });
     await page.locator("#pw-answer").fill(ANSWER(1));
     await page.locator("#pw-submit").click();
     await page.evaluate(() => window.__saver._settle());
     const docId = await page.evaluate(() => window.__saver.docId);
     const w = (await trialChunks(docId)).flatMap((d) => d.trials).find((t) => t.phase === "profile_write");
     expect(w.ai_real_errors).toBe(1);
-    expect(w.ai_num_user_msgs).toBe(2);
+    expect(w.ai_num_user_msgs).toBe(3);
     const chat = JSON.parse(w.ai_chat_json);
-    expect(chat.map((m) => m.role)).toEqual(["user", "error", "user", "assistant"]);
+    expect(chat.map((m) => m.role)).toEqual(["user", "error", "user", "assistant", "user", "assistant"]);
+  });
+
+  test("pastes and time away are logged on the writing row", async ({ page }) => {
+    test.skip(!EMULATOR, "needs the Firestore emulator (and ?group=, which only test runs accept)");
+    await openStudy(page, "&group=1"); // group 1 starts with an AI round
+    await reachFirstRound(page);
+    await expect(page.locator("#pw-ai-status")).toHaveClass(/online/, { timeout: 10000 });
+    for (let m = 0; m < 3; m++) {
+      await page.locator("#pw-ai-input").fill(MESSAGES[m]);
+      await page.locator("#pw-ai-send").click();
+      await expect(page.locator(".bubble.assistant:not(.typing)")).toHaveCount(m + 1, { timeout: 15000 });
+    }
+    // Two pastes: one copied from the assistant's reply (as shown on screen), one from elsewhere.
+    // Then the page loses focus once.
+    await page.evaluate(() => {
+      const answer = document.getElementById("pw-answer");
+      const paste = (text) => {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", text);
+        answer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      };
+      paste(document.querySelector(".bubble.assistant").textContent.slice(0, 40));
+      paste("Text from somewhere else");
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await page.locator("#pw-answer").fill(ANSWER(1));
+    await page.locator("#pw-submit").click();
+    await page.evaluate(() => window.__saver._settle());
+    const docId = await page.evaluate(() => window.__saver.docId);
+    const w = (await trialChunks(docId)).flatMap((d) => d.trials).find((t) => t.phase === "profile_write");
+    expect(w.paste_count).toBe(2);
+    expect(w.paste_chars_outside).toBe("Text from somewhere else".length);
+    expect(w.tab_away_count).toBe(1);
+    expect(w.tab_away_s).toBeGreaterThanOrEqual(0);
+  });
+
+  test("phones and tablets stop at the device check", async ({ page }) => {
+    test.skip(!EMULATOR, "needs ?device=mobile, which only test runs accept");
+    await openStudy(page, "&device=mobile");
+    await expect(page.locator("#device-blocked")).toHaveText("Please use a computer");
+    await expect(page.getByRole("button", { name: "I agree" })).toHaveCount(0);
+    const docId = await page.evaluate(() => window.__saver.docId);
+    await page.evaluate(() => window.__saver._settle());
+    expect((await participantDoc(docId)).device_mobile).toBe(1);
   });
 });

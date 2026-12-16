@@ -1,6 +1,7 @@
 /*
  * Debrief, from the pilot (index.html): explains that the appeal scores were pre-set and (new)
- * that the AI connection errors were planned.
+ * that the AI connection errors were planned. Dec 2026: the study's focus now includes
+ * responsibility; also explains that the scoring model and the "new company" were not real.
  * Its button ends the study; experiment.js then saves and returns the participant to Prolific.
  */
 (function () {
@@ -22,11 +23,15 @@
           </p>
 
           <p style="line-height:1.6; margin:12px 0;">
-            <b>What this study was really about.</b> We're studying how people feel about their decisions — in particular, how <b>regret</b> and related feelings change when a choice is made with the help of AI versus on your own.
+            <b>What this study was really about.</b> We're studying how people feel about outcomes, and how much responsibility they take for them, when they write with an AI assistant versus on their own.
           </p>
 
           <div class="instr-note" style="margin:16px 0;">
-            <b>Important:</b> the <b>appeal scores</b> you saw were <b>not real</b> and were <b>not</b> a judgment of what you wrote. They were pre-set by us in advance and were the same regardless of your responses. Please don't take any of the results as feedback on you or your writing — they were part of the study design, not a real evaluation.
+            <b>Important:</b> the <b>appeal scores</b> you saw were <b>not real</b> and were <b>not</b> a judgment of what you wrote. They were pre-set by us in advance and were the same regardless of your responses. Please don't take any of the results as feedback on you or your writing — they were part of the study design, not a real evaluation. The scoring model wasn't real either: it was never trained on dating profiles, and the figures we gave (250,129 profiles, 91%) were made up.
+          </div>
+
+          <div class="instr-note" style="margin:16px 0;">
+            <b>There is no new company or product.</b> The writing assistant was a general-purpose AI model (Claude, made by Anthropic) that our research team set up for this study.
           </div>
 
           <div class="instr-note" style="margin:16px 0;">
